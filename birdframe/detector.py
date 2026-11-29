@@ -136,7 +136,10 @@ class Detector:
         — multiprocessing semaphores/pipes each call; over hours that exhausts
         the file-descriptor table (errno 24). A persistent session leaks nothing.
         """
+        # One microphone feeds one chunk at a time. BirdNET otherwise loads a
+        # separate copy of the acoustic model for every physical CPU core.
         self._session = self._acoustic.predict_session(
+            n_workers=1,
             custom_species_list=self.whitelist or None,
             default_confidence_threshold=self.threshold, top_k=5)
         self._session.__enter__()

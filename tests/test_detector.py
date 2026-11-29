@@ -52,6 +52,17 @@ def test_blocklist_vetoes_species():
     assert [d.common_name for d in dets] == ["European Robin"]
 
 
+def test_live_session_uses_one_inference_worker(mocker):
+    det = Detector.__new__(Detector)
+    det._acoustic = mocker.MagicMock()
+    det.whitelist = {"Erithacus rubecula_European Robin"}
+    det.threshold = 0.55
+
+    det._open_session()
+
+    assert det._acoustic.predict_session.call_args.kwargs["n_workers"] == 1
+
+
 def test_predict_chunk_uses_model(mocker):
     det = Detector.__new__(Detector)          # bypass __init__ (no real model)
     det.threshold = 0.55
