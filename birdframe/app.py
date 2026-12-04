@@ -191,6 +191,13 @@ def _start_listener(runtime: Runtime, config: Config) -> None:
             host.notify("Microphone recovery",
                         "birdframe found an unhealthy audio stream and is reconnecting it.")
 
+    def on_stuck(reason: str) -> None:
+        log.warning("Microphone will not start: %s", reason)
+        if _first_notice_in(DATA_DIR / ".notice-mic-stuck", hours=6):
+            host.notify("Microphone won't start",
+                        "macOS lists the mic but won't open it. Replug it, or run "
+                        "sudo killall coreaudiod — birdframe will pick it up.")
+
     listener = AudioListener(
         sample_rate=runtime.detector.sample_rate,
         chunk_seconds=config.chunk_seconds,
@@ -203,6 +210,9 @@ def _start_listener(runtime: Runtime, config: Config) -> None:
         process_restart_failures=config.audio_process_restart_failures,
         flat_chunks=config.audio_flat_chunks,
         flat_dynamic_dbfs=config.audio_flat_dynamic_dbfs,
+        allow_cold_restart=lambda: _first_notice_in(
+            DATA_DIR / ".audio-cold-restart", hours=0.5),
+        on_stuck=on_stuck,
     )
     runtime.listener = listener  # so the menu bar can pause/resume it
     listener.start()

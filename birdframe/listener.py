@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import queue
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -21,6 +23,20 @@ import numpy as np
 def _ensure_input_unmuted(device: str | None) -> bool:
     from birdframe.coreaudio import ensure_input_unmuted
     return ensure_input_unmuted(device)
+
+
+def _probe_input(device: str | None) -> bool:
+    """Ask a fresh PortAudio process whether it can resolve the same input."""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import sys, sounddevice; sounddevice.query_devices(sys.argv[1] or None, 'input')",
+             device or ""],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
 
 
 def _dbfs(value: float) -> float:
@@ -148,7 +164,11 @@ class AudioListener:
                  process_restart_failures: int = 2,
                  flat_chunks: int = 3,
                  flat_dynamic_dbfs: float = -90.0,
-                 ensure_unmuted: Callable[[str | None], bool] = _ensure_input_unmuted):
+                 ensure_unmuted: Callable[[str | None], bool] = _ensure_input_unmuted,
+                 allow_cold_restart: Callable[[], bool] = lambda: False,
+                 on_stuck: Callable[[str], None] = lambda reason: None,
+                 fast_open_failure_seconds: float = 10.0,
+                 probe_input: Callable[[str | None], bool] = _probe_input):
         self.sample_rate = sample_rate
         self.chunk_seconds = float(chunk_seconds)
         self.device = device or None
@@ -160,6 +180,13 @@ class AudioListener:
         self.detector_timeout_seconds = float(detector_timeout_seconds)
         self.process_restart_failures = max(1, int(process_restart_failures))
         self.ensure_unmuted = ensure_unmuted
+        # A process that has never heard audio only asks for a clean restart
+        # when this budget allows it (the app limits it across restarts), so a
+        # permanently broken mic cannot become a restart loop.
+        self.allow_cold_restart = allow_cold_restart
+        self.on_stuck = on_stuck
+        self.fast_open_failure_seconds = float(fast_open_failure_seconds)
+        self.probe_input = probe_input
         self._chunker = Chunker(
             chunk_samples=int(chunk_seconds * sample_rate),
             overlap_samples=int(overlap_seconds * sample_rate),
@@ -193,6 +220,8 @@ class AudioListener:
         self._last_callback_status: str | None = None
         self._ever_received_callback = False
         self._automatic_unmutes = 0
+        self._open_started_at: float | None = None
+        self._stuck_reported = False
 
     def start(self) -> None:
         self._detector_thread = threading.Thread(
@@ -258,9 +287,11 @@ class AudioListener:
                     # A control-query failure must never prevent capture. The
                     # signal watchdog will still catch a muted/flat feed.
                     self.on_status(f"audio control warning: {exc}")
+                self._open_started_at = self.monotonic()
                 with sd.InputStream(samplerate=self.sample_rate, channels=1,
                                     dtype="float32", device=self.device,
                                     callback=self._sd_callback):
+                    self._open_started_at = None
                     with self._lock:
                         self._stream_started_at = self.monotonic()
                         self._last_callback_at = None
@@ -303,24 +334,47 @@ class AudioListener:
             except Exception as exc:  # device vanished, permission lost, etc.
                 self._recover(f"audio error: {exc}")
 
+    def _open_restart_reason(self, reason: str) -> str | None:
+        missing = (reason.startswith("audio error: No input device matching ")
+                   or reason == "audio error: Error querying device -1")
+        if not missing and "Error opening InputStream" not in reason:
+            return None
+        with self._lock:
+            self._open_failures += 1
+        if self._open_failures < self.process_restart_failures:
+            return None
+
+        if missing:
+            # The process may have started before the USB device appeared.
+            # Spend the restart budget only once a fresh catalogue sees it.
+            if self.probe_input(self.device) and self.allow_cold_restart():
+                return "PortAudio holds a stale device list; a fresh process found the microphone"
+            return None
+
+        if self._ever_received_callback:
+            return ("PortAudio could not bind the reconnected microphone after "
+                    f"{self._open_failures} open attempts")
+        # CoreAudio can assign a new device ID while PortAudio keeps the old
+        # one. A fast open failure merits a bounded restart. Slow opens can
+        # indicate a wedged mic that needs attention.
+        if (self._open_started_at is not None
+                and self.monotonic() - self._open_started_at < self.fast_open_failure_seconds
+                and self.allow_cold_restart()):
+            return "PortAudio holds a stale device list; restarting to rebuild it"
+        if not self._stuck_reported:
+            self._stuck_reported = True
+            self.on_stuck(reason)
+        return None
+
     def _recover(self, reason: str) -> None:
         self._stream_restarts += 1
         self._recovery_failures += 1
         self._healthy_chunks = 0
-        # CoreAudio gives a reconnected USB device a new AudioObjectID. PortAudio
-        # can keep its old catalogue for the lifetime of the process, causing
-        # every subsequent InputStream open to fail with -9986. Repeated opens
-        # cannot repair that state; launchd must rebuild PortAudio in a clean
-        # process. Only escalate if this process previously received callbacks,
-        # otherwise an unplugged-at-startup mic would create a restart loop.
-        if "Error opening InputStream" in reason:
-            self._open_failures += 1
-        if (self._ever_received_callback and
-                self._open_failures >= self.process_restart_failures):
+        restart = self._open_restart_reason(reason)
+        self._open_started_at = None
+        if restart:
             with self._lock:
-                self._fatal_reason = (
-                    "PortAudio could not bind the reconnected microphone after "
-                    f"{self._open_failures} open attempts")
+                self._fatal_reason = restart
         self._set_state("recovering", reason)
         self.on_status(f"recovering: {reason}")
         delay = min(300.0, 5.0 * (2 ** min(self._recovery_failures - 1, 6)))

@@ -1,4 +1,8 @@
+import sys
+from types import SimpleNamespace
+
 import numpy as np
+import pytest
 
 from birdframe.listener import AudioListener, Chunker, SignalMonitor, inspect_signal
 
@@ -113,6 +117,109 @@ def test_repeated_reopen_failure_escalates_after_a_working_device_was_unplugged(
     assert health["state"] == "restart required"
     assert health["restart_required"] is True
     assert "PortAudio" in health["restart_reason"]
+
+
+OPEN_FAILURE = "audio error: Error opening InputStream: Internal PortAudio error"
+
+
+@pytest.mark.parametrize(("device", "error"), [
+    ("USB Microphone", "No input device matching 'USB Microphone'"),
+    (None, "Error querying device -1"),
+])
+def test_watchdog_waits_for_missing_input_then_restarts_when_it_appears(
+        monkeypatch, device, error):
+    attempts, probes, budget = [], [], []
+
+    def missing_stream(**kwargs):
+        attempts.append(kwargs["device"])
+        raise ValueError(error)
+
+    def probe(device_name):
+        probes.append(device_name)
+        return len(probes) > 1  # the mic appears between two retries
+
+    listener = AudioListener(
+        sample_rate=48000, chunk_seconds=15, overlap_seconds=1.5, device=device,
+        on_chunk=lambda *_: None, ensure_unmuted=lambda _: False,
+        probe_input=probe, allow_cold_restart=lambda: budget.append(1) or True)
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(InputStream=missing_stream))
+
+    def after_attempt(_delay):
+        health = listener.health_snapshot()
+        assert health["consecutive_open_failures"] == len(attempts)
+        assert health["restart_required"] == (len(attempts) == 3)
+        if len(attempts) == 3:
+            listener.stop()
+
+    monkeypatch.setattr(listener._stop, "wait", after_attempt)
+    listener._capture_run()
+    assert attempts == [device] * 3
+    assert probes == [device] * 2
+    assert budget == [1]
+    assert "stale device list" in listener.health_snapshot()["restart_reason"]
+
+
+def test_missing_input_waits_for_restart_budget_to_become_available():
+    budget = iter([False, True])
+    listener = _listener([30.0], process_restart_failures=1,
+                         probe_input=lambda _: True,
+                         allow_cold_restart=lambda: next(budget))
+    listener._stop.set()
+    reason = "audio error: No input device matching 'USB Microphone'"
+    listener._recover(reason)
+    assert listener.health_snapshot()["restart_required"] is False
+    listener._recover(reason)
+    assert listener.health_snapshot()["restart_required"] is True
+
+
+def _fail_open(listener, clock, seconds):
+    listener._open_started_at = clock[0]
+    clock[0] += seconds
+    listener._recover(OPEN_FAILURE)
+
+
+def test_instant_open_failures_in_a_fresh_process_restart_when_budget_allows():
+    # coreaudiod restarted: the mic answers but PortAudio's device list is stale.
+    clock = [30.0]
+    budget = []
+    listener = _listener(clock, process_restart_failures=2,
+                         allow_cold_restart=lambda: budget.append(1) or True)
+    listener._stop.set()
+    _fail_open(listener, clock, 0.2)
+    assert listener.health_snapshot()["restart_required"] is False
+    _fail_open(listener, clock, 0.2)
+    health = listener.health_snapshot()
+    assert health["restart_required"] is True
+    assert "stale device list" in health["restart_reason"]
+    assert budget == [1]
+
+
+def test_cold_restart_respects_the_budget_and_reports_the_stuck_mic_once():
+    clock = [30.0]
+    stuck = []
+    listener = _listener(clock, process_restart_failures=2,
+                         allow_cold_restart=lambda: False, on_stuck=stuck.append)
+    listener._stop.set()
+    for _ in range(4):
+        _fail_open(listener, clock, 0.2)
+    assert listener.health_snapshot()["restart_required"] is False
+    assert stuck == [OPEN_FAILURE]
+
+
+def test_hanging_open_failures_report_a_wedged_mic_instead_of_restarting():
+    # CoreAudio itself is wedged: each open hangs for minutes. A restart can't
+    # fix that, so tell the person rather than spend the restart budget.
+    clock = [30.0]
+    budget, stuck = [], []
+    listener = _listener(clock, process_restart_failures=2,
+                         allow_cold_restart=lambda: budget.append(1) or True,
+                         on_stuck=stuck.append)
+    listener._stop.set()
+    _fail_open(listener, clock, 840)
+    _fail_open(listener, clock, 840)
+    assert listener.health_snapshot()["restart_required"] is False
+    assert budget == []
+    assert stuck == [OPEN_FAILURE]
 
 
 def test_missing_microphone_at_startup_does_not_create_process_restart_loop():
