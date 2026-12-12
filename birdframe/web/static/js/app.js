@@ -5,7 +5,7 @@ import {
 } from './core.js';
 import {renderToday} from './views/today.js';
 import {renderJournal} from './views/journal.js';
-import {renderAtlas} from './views/atlas.js';
+import {renderObservatory} from './views/observatory.js';
 import {renderListening} from './views/listening.js';
 import {renderSeasons} from './views/seasons.js';
 import {renderSpecies} from './views/species.js';
@@ -67,7 +67,8 @@ async function renderRoute() {
   try {
     if (route.top === 'today') await renderToday(token);
     else if (route.top === 'journal') await renderJournal(token, route.detail);
-    else if (route.top === 'atlas') await renderAtlas(token, route.params);
+    else if (route.top === 'atlas' && route.params.get('view') === 'classic') await (await import('./views/atlas.js')).renderAtlas(token, route.params);
+    else if (route.top === 'atlas') await renderObservatory(token, route.params);
     else if (route.top === 'listening') await renderListening(token, route.detail, route.params);
     else if (route.top === 'seasons') await renderSeasons(token);
     else if (route.top === 'species') await renderSpecies(token, route.detail, route.params);

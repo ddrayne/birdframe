@@ -269,3 +269,40 @@ body:has(.recording-player:not([hidden])) .toast {
     bottom: calc(188px + env(safe-area-inset-bottom));
   }
 }
+
+.recording-player .recording-spectrum {
+  grid-area: spectrum;
+  display: flex;
+  align-items: center;
+  width: auto;
+  gap: 6px;
+  padding: 0 10px;
+  height: 36px;
+  border: 1px solid #537064;
+  border-radius: 20px;
+  color: #d5e9d7;
+  font: 600 12px/1.15 var(--sans);
+}
+.recording-spectrum svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.recording-player .recording-spectrum[aria-busy] { opacity: .7; }
+.audio-dock.recording-player:has(.recording-spectrum:not([hidden])) {
+  width: min(800px, calc(100% - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right))));
+  grid-template: "play copy timeline spectrum volume close" auto / 44px minmax(100px, 1fr) minmax(140px, 1.4fr) auto 94px 44px;
+}
+@media (max-width: 760px) {
+  .audio-dock.recording-player:has(.recording-spectrum:not([hidden])) {
+    grid-template: "play copy spectrum close" 44px "timeline timeline timeline timeline" auto / 44px minmax(0, 1fr) auto 36px;
+    column-gap: 6px;
+  }
+  .recording-player .recording-close { width: 36px; }
+}
+@media (max-width: 475px) {
+  .recording-player .recording-spectrum { padding-inline: 7px; max-width: 78px; }
+  .recording-player .recording-spectrum svg { display: none; }
+}

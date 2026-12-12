@@ -34,6 +34,8 @@ function finder() {
   const list = document.querySelector('#findResults');
   const pages = [...document.querySelectorAll('.app-header [data-nav]')].map(link =>
     [link.textContent.trim() || link.title, link.hash, 'Page']);
+  pages.push(['3D chorus landscape','#atlas','Atlas'], ['3D species clock','#atlas?view=species','Atlas'],
+    ['Heatmap','#atlas?view=flat','Atlas'], ['Dawn chart','#atlas?view=classic','Atlas']);
   pages.push(['Paint a day', '#pictures/reimagine', 'Studio'], ['Style library', '#pictures/library', 'Studio']);
   let index = [], pending, message = '';
   function show() {

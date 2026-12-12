@@ -14,7 +14,7 @@ function summary(now, journal) {
   const birds = now.today_species;
   const total = birds.reduce((sum, b) => sum + b.count, 0);
   const supported = birds.filter(b => b.tier !== 'tentative').length;
-  return `<a href="#journal/${now.day}"><strong>${num(total)}</strong> Detections</a>
+  return `<a href="#journal/${now.day}" title="Open the day journal"><strong>${num(total)}</strong> Detections</a>
     <button type="button" data-jump="all" title="${supported} supported, ${birds.length - supported} tentative"><strong>${birds.length}</strong> Species</button>
     <a href="#listening/${now.day}"><strong>${birds.filter(b => b.clip_url).length}</strong> Recordings</a>
     ${journal?.sunrise && journal.sunset ? `<div class="solar-pair">
@@ -160,6 +160,33 @@ async function captureMoment(button) {
 }
 
 
+// Each trace covers a full local day. Use a single square-root scale across
+// the most frequently detected supported species so relative heights survive.
+function atlasPreview(journal) {
+  const rows = birdsFor(journal?.species || [], 'solid', '', 'count').slice(0, 8);
+  if (!rows.length) return '<strong>3D atlas ↗</strong><small>Explore other days</small>';
+  const maximum = Math.max(1, ...rows.flatMap(row => row.quarters));
+  const ridges = rows.map((row, i) => {
+    const depth = i / Math.max(1, rows.length - 1);
+    const point = (q, n) => {
+      const x = 39 - depth * 35 + q * 2.2;
+      const y = 51 + depth * 43 + q * .17 - 46 * Math.sqrt(n / maximum);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    };
+    const line = row.quarters.map((n, q) => point(q + .5, n)).join(' ');
+    const tone = i ? `hsl(${160 + 24*depth} 51% ${80 - 24*depth}%)` : '#ffd394';
+    return `<path d="M${point(0, 0)} L${line} ${point(96, 0)}" stroke="${tone}"
+      stroke-width="1.4" stroke-linejoin="round" fill="url(#todayRidgeFill)"/>`;
+  }).join('');
+  const labels = rows.map(row => esc(row.common_name)).join(', ');
+  return `<div><strong>3D atlas ↗</strong><small>${rows.length === 1 ? 'One voice today' : 'Top ' + rows.length + ' voices today'}</small></div>
+    <svg viewBox="0 0 256 118" preserveAspectRatio="none" role="img" aria-label="Detections per quarter hour, back to front. ${labels}">
+      <defs><linearGradient id="todayRidgeFill" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#51b6a2"/><stop offset="1" stop-color="#12343a"/>
+      </linearGradient></defs>${ridges}
+    </svg>`;
+}
+
 function fieldNotes(now, journal) {
   const first = [...now.today_species].sort((a,b) => a.first_heard.localeCompare(b.first_heard))[0];
   const leading = birdsFor(now.today_species, 'solid', '', 'count')[0];
@@ -194,7 +221,7 @@ export async function renderToday(token) {
         <h1>Today’s chorus</h1>
         <p id="dailyStory">${esc(defaultStory())}</p>
         <div class="cover-actions"><a href="#listening/${day}">${sound} Listen back</a>
-          <a href="#journal/${day}">Day journal <span>↗</span></a></div>
+          <a href="#atlas">3D atlas <span>↗</span></a></div>
       </div>
     </header>
     <div id="windowCounts" class="window-counts"></div>
@@ -208,7 +235,7 @@ export async function renderToday(token) {
     <div class="window-grid below">
       <section class="window-edition" id="edition"></section>
       <section class="window-notes"><h2>Field notes</h2><div id="moments"></div>
-        <a class="report-link" href="#atlas">3D chorus atlas ↗</a></section>
+        <a class="ridge-link" id="atlasPreview" href="#atlas?day=${day}"><strong>3D atlas ↗</strong></a></section>
     </div>
     <section class="today-birds">
       <div class="window-heading"><h2>Species today</h2>
@@ -257,6 +284,7 @@ export async function renderToday(token) {
     if (!graph.contains(document.activeElement)) pulse(graph, journal, now);
     else graph.dataset.pending = 'true';
     el('edition').innerHTML = prints(journal?.images || [], day);
+    el('atlasPreview').innerHTML = atlasPreview(journal);
     updateSummary();
   }
   async function refreshJournal() {

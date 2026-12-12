@@ -119,6 +119,16 @@ body:has(dialog[open]) { overflow: hidden; }
 #moments small { flex: 1 0 110px; color: var(--ink-soft); }
 #moments a { color: var(--ink); font-size: 14px; font-weight: 560; }
 #moments span { font-variant-numeric: tabular-nums; }
+.window-notes .ridge-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 10px 0 16px; min-height: 80px; overflow: hidden;
+  border-radius: 10px; color: #fff5df; background: radial-gradient(ellipse at 70% 65%, #1d5559, #0c292f 68%);
+}
+.window-notes .ridge-link:hover { color: #ffda9e; }
+.ridge-link > div { flex: none; }
+.ridge-link strong { font: 400 22px/1.2 var(--serif); letter-spacing: -.025em; }
+.ridge-link small { display: block; color: #b0d5cc; font: 12px/1.6 var(--sans); }
+.ridge-link svg { min-width: 0; width: 65%; height: 79px; }
 .today-birds { padding-top: 32px; scroll-margin-top: 72px; }
 .bird-query { display: flex; gap: 12px; margin: 18px 0 10px; }
 .bird-query input { min-width: 0; flex: 1; }

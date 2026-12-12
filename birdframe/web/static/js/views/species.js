@@ -212,7 +212,7 @@ async function renderDossier(token, name, days) {
   const peak = dossier.total ? hourLabel(dossier.hours.indexOf(Math.max(...dossier.hours))) : '—';
 
   app.innerHTML = `<article class="page library-page">
-    <nav class="journal-entry-nav" aria-label="Species navigation"><a href="#species">← All species</a></nav>
+    <nav class="journal-entry-nav" aria-label="Species navigation"><a href="#species">← All species</a><a href="#atlas?bird=${encodeURIComponent(dossier.common_name)}">Explore in 3D ↗</a></nav>
     <header class="species-dossier-heading library-no-image">
       <div>
         <h1>${esc(dossier.common_name)}</h1>

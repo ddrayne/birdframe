@@ -1,7 +1,7 @@
 import sqlite3
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from birdframe.store import Store, Detection
 
@@ -403,7 +403,7 @@ def test_day_profile_folds_a_day_into_species_quarter_hours(tmp_path):
     s = Store(tmp_path / "db.sqlite")
     robin, wren = ("Erithacus rubecula", "European Robin"), ("Troglodytes troglodytes", "Eurasian Wren")
     s.add_detection(Detection(datetime(2026, 7, 5, 4, 2, 10), *robin, 0.7))
-    s.add_detection(Detection(datetime(2026, 7, 5, 4, 14, 50), *robin, 0.9))   # same 04:00 slot
+    s.add_detection(Detection(datetime(2026, 7, 5, 4, 14, 50), *robin, 0.9, snr_db=12))
     s.add_detection(Detection(datetime(2026, 7, 5, 4, 15), *robin, 0.8))       # next slot
     s.add_detection(Detection(datetime(2026, 7, 5, 23, 59), *wren, 0.6))
     s.add_detection(Detection(datetime(2026, 7, 6, 4, 3), *robin, 0.99))       # another day
@@ -414,6 +414,15 @@ def test_day_profile_folds_a_day_into_species_quarter_hours(tmp_path):
         2, 0.9, "2026-07-05T04:02:10", "2026-07-05T04:14:50")
     assert first["scientific_name"] == "Erithacus rubecula"
     assert s.day_profile("2026-07-04") == []
+
+    through = datetime(2026, 7, 5, 4, 14, 50)
+    s.record_listening(through + timedelta(seconds=5), 10)
+    full, = s.day_profile("2026-07-05", through=through, min_confidence=.8)
+    lean, coverage = s.listening_day_profile("2026-07-05", through, .8)
+    assert full["c9"] == full["snr_n"] == 1 and full["snr_sum"] == 12
+    assert lean == [{key: full[key] for key in
+                     ("common_name", "scientific_name", "quarter", "n", "best", "first", "last")}]
+    assert lean[0]["n"] == 1 and coverage["seconds"] == 5
 
 
 def test_species_companions_respect_the_date_range(tmp_path):

@@ -443,7 +443,7 @@ def create_app(ctx: AppContext) -> FastAPI:
                 {k: voice[k] for k in ("common_name", "scientific_name", "count", "tier", "quarters")}
                 for voice in entry["species"] if voice["tier"] != "tentative"]
             dates.append(entry)
-        return {"days": dates}
+        return JSONResponse({"days": dates})
 
     @app.get("/api/journal/{day}")
     def journal_edition(day: str):

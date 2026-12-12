@@ -16,14 +16,17 @@
         ? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
     } catch { /* Browser storage is optional. */ }
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=12">
-  <link rel="stylesheet" href="/static/listening.css?v=12">
-  <link rel="stylesheet" href="/static/atlas.css?v=12">
-  <link rel="stylesheet" href="/static/window.css?v=12">
-  <link rel="stylesheet" href="/static/trends.css?v=12">
-  <link rel="stylesheet" href="/static/library.css?v=12">
-  <link rel="stylesheet" href="/static/studio.css?v=12">
-  <link rel="stylesheet" href="/static/player.css?v=12">
+  <link rel="stylesheet" href="/static/app.css?v=13">
+  <link rel="stylesheet" href="/static/listening.css?v=13">
+  <link rel="stylesheet" href="/static/atlas.css?v=13">
+  <link rel="stylesheet" href="/static/window.css?v=13">
+  <link rel="stylesheet" href="/static/trends.css?v=13">
+  <link rel="stylesheet" href="/static/library.css?v=13">
+  <link rel="stylesheet" href="/static/studio.css?v=13">
+  <link rel="stylesheet" href="/static/player.css?v=13">
+  <link rel="stylesheet" href="/static/observatory.css?v=13">
+  <link rel="stylesheet" href="/static/flock.css?v=13">
+  <link rel="stylesheet" href="/static/spectrum.css?v=13">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -106,7 +109,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="/static/js/app.js?v=12"></script>
+  <script type="module" src="/static/js/app.js?v=13"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
 </html>

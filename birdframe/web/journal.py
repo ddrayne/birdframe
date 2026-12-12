@@ -20,7 +20,7 @@ def clock(minutes):
 def daily_voices(ctx, day, now, floor, *, include_clips=True):
     sun = sun_for(date.fromisoformat(day), getattr(ctx.config, "latitude", 55.95),
                   getattr(ctx.config, "longitude", -3.19))
-    rows = ctx.store.day_profile(day, through=now, min_confidence=floor)
+    rows, coverage = ctx.store.listening_day_profile(day, now, floor)
     profile = fold_day(day, rows, sun)
     clips = {c["common_name"]: c for c in ctx.store.clips_for_day(day)
              if c["confidence"] >= floor and Path(c["path"]).is_file()} if include_clips else {}
@@ -46,7 +46,7 @@ def daily_voices(ctx, day, now, floor, *, include_clips=True):
         "day": day, "captured_at": now.astimezone().isoformat(timespec="seconds"),
         "sunrise": clock(sun.sunrise), "sunset": clock(sun.sunset),
         "first_voice": {"common_name": morning[0], "at": clock(morning[1])} if morning else None,
-        "coverage": ctx.store.listening_coverage(day, now), "species": species,
+        "coverage": coverage, "species": species,
     }
 
 

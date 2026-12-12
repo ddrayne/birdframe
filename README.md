@@ -35,8 +35,9 @@ birds heard at the window appear in the activity chart and species list.
 - **Journal** reopens any listening day with its artwork, 15-minute
   soundscape, species-aware hourly rhythm, recordings, discoveries, and full
   roll call.
-- **Atlas** aligns four weeks of calls around sunrise. On phones, **More**
-  opens the complete navigation including Seasons and Patterns.
+- **Atlas** maps up to eight weeks of the chorus in a 3D landscape,
+  a species clock and a heatmap. On phones, **More** opens the complete
+  navigation including Seasons and Patterns.
 - **Seasons** tells the longer story: a short written account of the season
   so far; who arrived, who went quiet and who passed through, with a
   week-by-week chart of every species; a “season clock” of every listening
@@ -76,14 +77,38 @@ available recording for that bird on that date, with its own timestamp.
 A painting's brief names the intended subjects. The model may draw them
 differently.
 
-**Seasons → Chorus atlas** aligns four weeks of confirmed and probable calls
-around each day's sunrise. Drag to rotate, use the arrow keys to change the
-angle or date, or choose Flat view to see overlapping peaks. A selected day's
-link opens the busiest plotted quarter and the bird heard most often in it.
-Each row covers six hours either side of sunrise, within the same calendar day.
-The day list counts the full date. Older dates have unknown listening time.
-New coverage measures the union of successfully analysed audio intervals,
-including quiet ones. A gap alone cannot establish that a bird was silent.
+### Explore the chorus in 3D
+
+Open **Today → 3D atlas**. Each row of the landscape is one date, newest
+in front. Each sample spans 15 minutes of local time. Height and colour
+use a square-root scale for detections or species count. Only confirmed
+and probable voices contribute. Drag to rotate, pinch to zoom or use the
+camera buttons. Select a peak for its original counts, leading voices,
+recording and listening journal. Arrow keys change the date and quarter.
+Shift and arrow keys rotate the landscape. **Play days** steps through
+daily peaks. Copy the URL to return to the selection within the rolling
+period. The original dawn chart remains under **How to read this**.
+
+Compare 7, 14, 28 or 56 days by local time or align each day to the nearest
+quarter-hour at sunrise or sunset. Solar views show up to six hours on
+either side within that date. The day list totals the visible hours. The
+header totals cover all hours and species. The heatmap exposes hidden peaks
+and works without WebGL. Older dates have unknown listening time. Coverage
+measures the union of successfully analysed audio intervals, including
+quiet ones. A gap or zero alone cannot establish silence.
+
+In **Species clock** each sphere sits at its species’ busiest quarter-hour
+summed across dates. Distance from the centre measures dates heard. Height
+uses the logarithm of one plus total detections. Select a sphere to open
+the strongest individual quarter, which can fall at another time. The
+inspector also finds the busiest pair of adjacent quarters across dates.
+
+Play a saved window recording, then choose **3D spectrum** in the player.
+The browser computes a spectrogram locally, up to 8 kHz. Height and colour
+show signal level relative to the strongest sound in the selected frequency
+range. Other species and background sounds can contribute. Tap to seek,
+rotate the spectrum or switch to **Top view** for the flat spectrogram.
+The 3D views load the bundled Three.js r180 modules on demand.
 
 ### Painting and delivery
 

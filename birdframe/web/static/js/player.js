@@ -64,6 +64,10 @@ export function initPlayer() {
       </div>
       <div class="recording-times" aria-hidden="true"><span>0:00</span><span>–:––</span></div>
     </div>
+    <button type="button" class="recording-spectrum" aria-haspopup="dialog" aria-label="Open 3D spectrum" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 10 5-4 4 2 4-6 7 6M2 15l5-4 4 2 4-6 7 6M2 20l5-4 4 2 4-6 7 6"/></svg>
+      <span>3D spectrum</span>
+    </button>
     <div class="recording-volume">
       <button type="button" class="recording-mute" aria-label="Mute recording">
         <svg viewBox="0 0 24 24" aria-hidden="true">${speakerIcon}</svg>
@@ -75,6 +79,7 @@ export function initPlayer() {
     </button>`;
 
   const toggle = dock.querySelector('.recording-play');
+  const spectrum = dock.querySelector('.recording-spectrum');
   const close = dock.querySelector('.recording-close');
   const title = dock.querySelector('.recording-title');
   const meta = dock.querySelector('.recording-meta');
@@ -148,6 +153,7 @@ export function initPlayer() {
     active = null;
     if (!previous) return;
     previous.events.abort();
+    spectrum.hidden = true;
     previous.audio.pause();
     previous.audio.removeAttribute('src');
     previous.audio.load();
@@ -156,6 +162,7 @@ export function initPlayer() {
   function playbackError(clip) {
     if (active !== clip || clip.failed) return;
     clip.failed = true;
+    spectrum.hidden = true;
     reportStatus('Could not play this recording.', true);
     updatePlayback();
     updatePosition();
@@ -181,6 +188,8 @@ export function initPlayer() {
       const buffer = await new Decoder(1, 1, 16000).decodeAudioData(bytes);
       if (active !== clip || clip.failed) return;
       const path = waveform(buffer);
+      clip.buffer = buffer;
+      spectrum.hidden = false;
       wavePaths.forEach(element => element.setAttribute('d', path));
       timeline.setAttribute('data-waveform', '');
     } catch {
@@ -256,6 +265,18 @@ export function initPlayer() {
       }
     }).observe(main, {childList: true, subtree: true});
   }
+
+  spectrum.addEventListener('click', async () => {
+    const clip = active;
+    if (!clip?.buffer || clip.failed || spectrum.hasAttribute('aria-busy')) return;
+    spectrum.setAttribute('aria-busy', 'true');
+    try {
+      const {openSpectrum} = await import('./spectrum.js');
+      if (clip === active) openSpectrum(clip, title.textContent, togglePlayback);
+    } catch {
+      if (clip === active) reportStatus('Spectrum unavailable. Playback is still available.');
+    } finally { spectrum.removeAttribute('aria-busy'); }
+  });
 
   toggle.addEventListener('click', togglePlayback);
   seek.addEventListener('input', () => {
