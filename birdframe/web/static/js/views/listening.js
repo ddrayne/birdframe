@@ -1,5 +1,5 @@
 import {
-  api, app, attr, esc, num, dateLabel, pad, speciesHref, tierBadge, playButton, routeIsCurrent,
+  loadJournal, journalHref, artLightbox, app, attr, esc, num, dateLabel, pad, speciesHref, tierBadge, playButton, routeIsCurrent,
 } from '../core.js';
 
 const timeOf = q => `${pad(Math.floor(q / 4))}:${pad(q % 4 * 15)}`;
@@ -47,27 +47,28 @@ function previousDate(day) {
 }
 
 export async function renderListening(token, date, params) {
-  const day = await api(`/api/journal/${encodeURIComponent(date)}`);
+  const day = await loadJournal(date);
   if (!routeIsCurrent(token)) return;
   const editions = day.images;
-  let print = editions.find(p => p.id === Number(params.get('print'))) || editions[0];
+  let print = editions.find(p => String(p.id) === params.get('print')) || editions[0];
   const birds = [...day.species].sort((a,b) => Number(a.tier === 'tentative') - Number(b.tier === 'tentative'));
   const findBird = name => birds.find(b => b.common_name === name);
   let voice = findBird(params.get('bird')) || findBird(print?.cast[0]) || findBird(day.first_voice?.common_name) || birds[0];
-  const previous = previousDate(day.day);
+  const previous = day.previous === undefined ? previousDate(day.day) : day.previous;
+  const previousLink = name => previous ? `<a href="#listening/${previous}${name ? '?bird=' + encodeURIComponent(name) : ''}">← Previous day</a>` : '';
   const missing = params.get('bird') && !findBird(params.get('bird')) ? params.get('bird') : null;
   let target = /^\d{1,2}$/.test(params.get('q')) ? Number(params.get('q')) : null;
   if (target >= 96 || missing) target = null;
 
   app.innerHTML = `<article class="page listening-page">
     <header class="listening-top">
-      <div><a class="eyebrow" href="#journal/${day.day}">← Field journal</a>
+      <div><a class="eyebrow" href="${attr(journalHref(day.day))}">← Field journal</a>
       <h1>${dateLabel(day.day)}</h1></div>
       <a class="btn secondary" href="#atlas">Chorus atlas ↗</a>
     </header>
     <div class="listening-facts">
       ${day.first_voice ? `<span>First sustained voice <strong>${esc(day.first_voice.common_name)} · ${day.first_voice.at}</strong></span>` : ''}
-      <span>${esc(coverage(day.coverage))}</span>
+      <span>${esc(day.caption || coverage(day.coverage))}</span>
     </div>
     ${missing ? `<p class="missing-voice">No matching calls for ${esc(missing)} on this date.${voice ? ' Showing the day’s other voices.' : ''}</p>` : ''}
     <div class="listening-spread ${print ? '' : 'without-print'}">
@@ -85,7 +86,7 @@ export async function renderListening(token, date, params) {
         </div>
         <div class="voice-details"></div>` :
           `<h2>No calls to show</h2><p>${day.coverage.seconds > 0 ? 'No calls passed the display threshold during the measured listening time.' : 'There is no measured listening time for this day.'}</p>
-          <a href="#listening/${previous}">← Previous day</a>`}
+          ${previousLink()}`}
       </section>
     </div>
   </article>`;
@@ -102,10 +103,10 @@ export async function renderListening(token, date, params) {
 
   function showPrint() {
     if (!print) return;
-    app.querySelector('.listening-print').innerHTML = `<button class="plate-zoom" data-lightbox="/api/image/${print.id}?w=1200"
+    app.querySelector('.listening-print').innerHTML = `<button class="plate-zoom" data-lightbox="${attr(artLightbox(print.id))}"
       data-caption="${attr(print.style)} · ${day.day}" aria-label="Enlarge artwork">
       <img src="${attr(print.url)}" width="960" height="1280" alt="${attr(print.style)} · ${day.day}"></button>
-      ${print.cast.length && !print.fallback ? `<div class="plate-cast"><span>In the brief</span>${print.cast.map(name =>
+      ${print.cast.length ? `<div class="plate-cast"><span>In the brief</span>${print.cast.map(name =>
         `<button type="button" data-cast="${attr(name)}">${esc(name)}</button>`).join('')}</div>` : ''}`;
     app.querySelectorAll('[data-cast]').forEach(btn => btn.onclick = () => showVoice(findBird(btn.dataset.cast)));
     replaceLink();
@@ -132,8 +133,8 @@ export async function renderListening(token, date, params) {
         <input type="range" min="0" max="95" step="1" aria-label="Inspect a quarter-hour">
       </div>
       <div class="voice-foot">
-        <div>${clip || ''}<span>${clip ? `Saved clip · ${bird.clip_at}` : 'No saved clip for this bird'}</span></div>
-        <a href="#listening/${previous}?bird=${encodeURIComponent(bird.common_name)}">← Previous day</a>
+        <div>${clip || ''}<span>${clip ? `Saved clip${bird.clip_at ? ' · ' + bird.clip_at : ''}` : 'No recording available for this date'}</span></div>
+        ${previousLink(bird.common_name)}
       </div>
       <p class="listening-note">Each bar counts detections in fifteen minutes. A gap can mean silence or missing audio. ${clip ? 'The player uses the best match from this date, which may be from another quarter-hour.' : ''}</p>`;
     const slider = box.querySelector('input');
@@ -163,7 +164,7 @@ export async function renderListening(token, date, params) {
   showVoice(voice);
   const choosePrint = app.querySelector('.listening-plate select');
   if (choosePrint) choosePrint.onchange = () => {
-    print = editions.find(p => p.id === Number(choosePrint.value));
+    print = editions.find(p => String(p.id) === choosePrint.value);
     showPrint();
     showVoice(findBird(print.cast[0]) || voice);
   };

@@ -8,7 +8,8 @@ import re
 MANIFEST = ".birdframe-owned.json"
 FOLDERS = {"assets", "images", "art", "daily", "audio", "recordings", "birds"}
 SHELL = {"index.html", "version.json", "species.csv", "_headers", "og.jpg",
-         "freshness.json", "assets/freshness.js", "assets/site.js", "assets/site.css"}
+         "freshness.json", "assets/freshness.js", "assets/site.js", "assets/site.css",
+         "assets/atlas.js", "assets/listening.js", "assets/chorus-core.js"}
 
 
 def _legacy(root: Path) -> set[str]:

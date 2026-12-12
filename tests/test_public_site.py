@@ -505,3 +505,21 @@ def test_legacy_archive_adopts_only_linked_inventory(tmp_path):
     assert any(name.startswith("art/") for name in initial)
     (out / MANIFEST).unlink()
     assert owned_files(out) == initial
+
+
+def test_public_chorus_views_use_only_versioned_public_data(tmp_path):
+    from birdframe.public_files import verify_upload
+    store, out = _archive(tmp_path), tmp_path / "site"
+    build_site(store, STYLES, out, geo_lookup=GEO, latitude=55.95, longitude=-3.19,
+               now=datetime(2026, 7, 6, 22))
+    verify_upload(out)
+    data = _data(out)
+    assert all(d["sunrise"] < d["sunset"] for d in data["days"])
+    daily = json.loads((out / "daily/2026-07-05.json").read_text())
+    assert daily["birds"][0]["dailyTier"] in ("confirmed", "probable")
+    assert "clip" not in daily["birds"][0]
+    assert 'href="#atlas"' in (out / "index.html").read_text()
+    scripts = "\n".join((out / "assets" / name).read_text()
+                        for name in ("site.js", "chorus-core.js", "atlas.js", "listening.js"))
+    assert "/api/" not in scripts and "../core.js" not in scripts and "%%" not in scripts
+    assert "chorus-core.js?v=" in scripts and "atlas.js?v=" in scripts

@@ -24,7 +24,10 @@ function parseRoute() {
 }
 
 function markNavigation(top) {
-  document.querySelectorAll('[data-nav]').forEach(link => link.classList.toggle('active', link.dataset.nav === top));
+  document.querySelectorAll('[data-nav]').forEach(link => {
+    const section = top === 'atlas' && link.closest('.mobile-nav') ? 'seasons' : top;
+    link.classList.toggle('active', link.dataset.nav === section);
+  });
 }
 
 // Going back (swipe or back button) returns to where you were in a long list,
@@ -46,7 +49,7 @@ async function renderRoute() {
   const valid = ['today', 'journal', 'listening', 'atlas', 'seasons', 'species', 'patterns', 'pictures', 'settings'];
   if (!valid.includes(route.top)) { location.replace('#today'); return; }
   const token = ++state.routeToken;
-  markNavigation(route.top === 'listening' ? 'journal' : route.top === 'atlas' ? 'seasons' : route.top);
+  markNavigation(route.top === 'listening' ? 'journal' : route.top);
   loading(route.top === 'species' && route.detail ? `Opening the ${route.detail} dossier…`
     : route.top === 'seasons' ? 'Reading the season…' : 'Reading the field journal…');
   window.scrollTo({top: 0, behavior: 'instant'});

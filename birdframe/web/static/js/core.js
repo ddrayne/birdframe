@@ -29,6 +29,10 @@ export async function api(path, options = {}) {
   return body;
 }
 
+export const loadAtlas = () => api('/api/atlas?days=28');
+export const loadJournal = day => api(`/api/journal/${encodeURIComponent(day)}`);
+export const journalHref = day => `#journal/${day}`;
+
 export async function cachedApi(path, ttl = 30_000) {
   const cached = state.caches.get(path);
   if (cached && Date.now() - cached.at < ttl) return cached.value;

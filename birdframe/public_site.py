@@ -36,6 +36,7 @@ from birdframe.styles import slugify
 log = logging.getLogger("birdframe")
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "public_template"
+VIEW_DIR = TEMPLATE_DIR.parent / "web" / "static"
 IMAGE_WIDTHS = (480, 960, 1200)
 # Honoured by Cloudflare Pages and Netlify: a painting's files never change
 # once published (each has its own name), and the stylesheet and script are
@@ -255,8 +256,13 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
                                    owned=owned, generated=generated)
     daily_by_date = {row["day"]: row for row in daily_summaries}
     day_versions = {}
+    geo_by_slug = {s["slug"]: s["geo"] for s in species}
     daily_dir = out_dir / "daily"
     for day, payload in daily_payloads.items():
+        for record in payload["birds"]:
+            grade = assess(record["best"], geo_by_slug[record["slug"]], record["count"])
+            if is_reliable(grade):
+                record["dailyTier"] = grade.tier
         generated.add(f"daily/{day}.json")
         day_versions[day] = day_version(payload)
         _write_atomic(daily_dir / f"{day}.json", json.dumps(payload, separators=(",", ":")).encode())
@@ -295,6 +301,7 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
             "reason": _OWNER_REASONS.get(rec.style_reason, rec.style_reason),
             "character": _character(rec.art_profile),
             "birds": [name for name in painted_birds if name in names],
+            "brief": isinstance(cast, list),
             "frame": rec.posted_at is not None, "displayed": displayed, "images": urls,
         })
 
@@ -302,11 +309,14 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
     for p in paintings:
         by_day.setdefault(p["day"], []).append(p["id"])
     days = []
+    sun_by_day = {profile.day: profile.sun for profile in profiles}
     by_slug = {bird["slug"]: bird for bird in species}
     for row in journal:
         daily = daily_by_date[row["day"]]
         top_hour = max(daily["hours"]) or 1
         days.append({**daily,
+            "sunrise": sun_by_day[row["day"]].sunrise if row["day"] in sun_by_day else None,
+            "sunset": sun_by_day[row["day"]].sunset if row["day"] in sun_by_day else None,
             "top": [by_slug[slug]["name"] for slug in daily["top"]],
             "new": [name for name in row["new_species"] if name in names],
             "rhythm": [round(value / top_hour, 3) for value in daily["hours"]],
@@ -371,10 +381,25 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
 
     # The shell: template + data, with assets fingerprinted for caching.
     assets = {}
-    for name in ("site.css", "freshness.js", "site.js"):
-        content = (TEMPLATE_DIR / name).read_bytes()
+    def write_asset(name, content):
         _write_atomic(out_dir / "assets" / name, content)
         assets[name] = hashlib.sha256(content).hexdigest()[:10]
+
+    # Share only the two read-only views. Bind their imports to the static
+    # archive adapter, never to the local dashboard's network or control code.
+    write_asset("chorus-core.js", (TEMPLATE_DIR / "chorus-core.js").read_bytes())
+    site_script = (TEMPLATE_DIR / "site.js").read_text()
+    site_script = site_script.replace("%%CHORUS_CORE%%", assets["chorus-core.js"])
+    stylesheets = [(TEMPLATE_DIR / "site.css").read_bytes()]
+    for view in ("atlas", "listening"):
+        script = (VIEW_DIR / "js" / "views" / f"{view}.js").read_text()
+        script = script.replace("'../core.js'", f"'./chorus-core.js?v={assets['chorus-core.js']}'")
+        write_asset(f"{view}.js", script.encode())
+        site_script = site_script.replace(f"%%{view.upper()}%%", assets[f"{view}.js"])
+        stylesheets.append((VIEW_DIR / f"{view}.css").read_bytes())
+    write_asset("site.css", b"\n".join(stylesheets))
+    write_asset("freshness.js", (TEMPLATE_DIR / "freshness.js").read_bytes())
+    write_asset("site.js", site_script.encode())
     # A small change marker lets an already-open page discover new editions
     # without downloading the whole journal every minute.
     unstamped = json.dumps([{k: v for k, v in site.items() if k not in ("generated", "builtAt")},

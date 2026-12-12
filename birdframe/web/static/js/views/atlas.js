@@ -1,4 +1,4 @@
-import {api, app, attr, dateLabel, esc, num, routeIsCurrent} from '../core.js';
+import {loadAtlas, app, attr, dateLabel, esc, num, routeIsCurrent} from '../core.js';
 
 // A quarter is plotted at its midpoint, measured from that day's local sunrise.
 // No interpolation, clock-time reconstruction, or inference of microphone uptime.
@@ -133,7 +133,7 @@ function detail(row, bird) {
 }
 
 export async function renderAtlas(token, params = new URLSearchParams()) {
-  const data = await api('/api/atlas?days=28');
+  const data = await loadAtlas();
   if (!routeIsCurrent(token)) return;
   const all = atlasRows(data?.days);
   const names = [...new Set(all.flatMap(row => row.species.map(s => s.common_name)).filter(Boolean))].sort((a, b) => a.localeCompare(b));

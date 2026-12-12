@@ -124,7 +124,7 @@ export async function renderToday(token) {
 
   app.innerHTML = `<article class="page">
     ${pageHeader(`${weekday} at your Edinburgh window`, 'Today', 'What the microphone picked up and who is new today.',
-      `<a class="btn" href="#listening/${today.date}">Explore the calls</a> <a class="btn secondary" href="#journal/${today.date}">Open full day</a>`)}
+      `<a class="btn" href="#listening/${today.date}">Explore the calls</a> <a class="btn secondary" href="#atlas">3D chorus atlas</a> <a class="btn secondary" href="#journal/${today.date}">Full day</a>`)}
 
     <div class="grid-main">
       ${todayHero(now)}

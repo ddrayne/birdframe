@@ -6,8 +6,8 @@ const path = require('node:path');
 // Load the real browser module with just its shared dashboard dependencies
 // replaced by deterministic formatting functions; no DOM or network is used.
 const source = fs.readFileSync(path.join(__dirname, '../../birdframe/web/static/js/views/atlas.js'), 'utf8')
-  .replace("import {api, app, attr, dateLabel, esc, num, routeIsCurrent} from '../core.js';", `
-    const api = null, app = null, routeIsCurrent = null;
+  .replace("import {loadAtlas, app, attr, dateLabel, esc, num, routeIsCurrent} from '../core.js';", `
+    const loadAtlas = null, app = null, routeIsCurrent = null;
     const esc = value => String(value ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
     const attr = esc, dateLabel = day => day, num = value => String(value);
   `);
@@ -63,8 +63,8 @@ test('render uses the fixture, filters the chart, and links the selected day', a
   ]};
   globalThis.window = {matchMedia: () => ({matches:true})};
   const browserSource = fs.readFileSync(path.join(__dirname, '../../birdframe/web/static/js/views/atlas.js'), 'utf8')
-    .replace("import {api, app, attr, dateLabel, esc, num, routeIsCurrent} from '../core.js';", `
-      const app = globalThis.__atlasApp, api = async () => globalThis.__atlasData, routeIsCurrent = () => true;
+    .replace("import {loadAtlas, app, attr, dateLabel, esc, num, routeIsCurrent} from '../core.js';", `
+      const app = globalThis.__atlasApp, loadAtlas = async () => globalThis.__atlasData, routeIsCurrent = () => true;
       const esc = value => String(value ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
       const attr = esc, dateLabel = day => day, num = value => String(value);
     `);

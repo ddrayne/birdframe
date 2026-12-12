@@ -221,7 +221,7 @@
     const latest = paintings[0];
     const faces = [...ranked.map(([b]) => b), ...species].filter((b, i, all) => b.photo && all.findIndex(x => x.slug === b.slug) === i).slice(0, 6);
     return `<div class="page observatory">
-      <section class="observatory-hero"><div class="hero-copy"><p class="eyebrow">${esc(DATA.place)} · a birdsong observatory</p><h1>Birds heard<br><em>in ${esc(DATA.place)}.</em></h1><p class="hero-description">Acoustic detections, short recordings and daily paintings from one window. Explore the species and their recorded activity.</p><div class="hero-actions"><a class="button primary" href="#day-${day?.day || ''}">Explore ${day?.day === DATA.today ? 'today' : 'the latest day'} <span>↗</span></a><a class="text-link" href="#birds">Meet the ${species.length} species →</a></div><p class="snapshot">Publishing cadence: ${DATA.refreshMinutes} minutes · snapshot built ${time(DATA.generated)} on ${fmt(DATA.generated.slice(0, 10), 'short')}</p></div>${orbit(day)}</section>
+      <section class="observatory-hero"><div class="hero-copy"><p class="eyebrow">${esc(DATA.place)} · a birdsong observatory</p><h1>Birds heard<br><em>in ${esc(DATA.place)}.</em></h1><p class="hero-description">Acoustic detections, short recordings and daily paintings from one window. Explore the species and their recorded activity.</p><div class="hero-actions"><a class="button primary" href="#day-${day?.day || ''}">Explore ${day?.day === DATA.today ? 'today' : 'the latest day'} <span>↗</span></a><a class="button" href="#atlas">3D chorus atlas ↗</a>${day ? `<a class="text-link" href="#listening/${day.day}">Listening journal →</a>` : ''}</div><p class="snapshot">Publishing cadence: ${DATA.refreshMinutes} minutes · snapshot built ${time(DATA.generated)} on ${fmt(DATA.generated.slice(0, 10), 'short')}</p></div>${orbit(day)}</section>
       <section class="stats-strip" aria-label="The archive in numbers">${stat(DATA.totalDetections, 'bird detections', 'calls recorded, not individual birds')}${stat(species.length, 'species in the record', 'confirmed and probable identifications')}${stat(DATA.listeningDays, 'days of bird records', `since ${DATA.since ? fmt(DATA.since, 'short') : 'the first call'}`)}${stat(paintings.length, 'original paintings', 'each one begins with birdsong')}</section>
       ${fieldNotes()}
       ${faces.length ? `<section class="section field-guide"><div class="section-head"><div><p class="eyebrow">Meet the neighbours</p><h2>Recorded species</h2></div><a href="#birds">The complete field guide ↗</a></div><div class="photo-strip">${faces.map(b => `<a class="photo-card" href="#b-${b.slug}" style="--bird-color:${color(b.slug)}">${photo(b)}<div><span>${esc(b.name)}</span><small>${number(b.count)} detections · ${b.days} days</small></div></a>`).join('')}</div><p class="chart-note">Species reference photographs from Wikimedia Commons. Open a bird for photo credits and its full record.</p></section>` : ''}
@@ -259,7 +259,7 @@
   function dayView(day) {
     const summary = dayByDate.get(day);
     if (!summary) return missing('That day');
-    return `<div class="page"><header class="view-header"><p class="eyebrow">The daybook · select a day, replay its voices</p><h1>${fmt(day, 'long')}</h1><div class="day-toolbar"><label>Recorded day<select id="day-select">${DATA.days.map(d => `<option value="${d.day}" ${d.day === day ? 'selected' : ''}>${fmt(d.day, 'medium')} · ${d.species} species</option>`).join('')}</select></label><button class="button" data-csv="${day}">Download day data ↓</button></div></header><div class="stats-strip">${stat(summary.count, 'bird detections')}${stat(summary.species, 'species heard')}<div class="stat"><strong>${summary.first || '—'}</strong><span>first recorded call</span></div><div class="stat"><strong>${summary.last || '—'}</strong><span>last recorded call</span></div></div><div id="day-detail" aria-live="polite" aria-busy="true"><p class="loading">Opening the quarter-hour record…</p></div></div>`;
+    return `<div class="page"><header class="view-header"><p class="eyebrow">The daybook · select a day, replay its voices</p><h1>${fmt(day, 'long')}</h1><div class="day-toolbar"><label>Recorded day<select id="day-select">${DATA.days.map(d => `<option value="${d.day}" ${d.day === day ? 'selected' : ''}>${fmt(d.day, 'medium')} · ${d.species} species</option>`).join('')}</select></label><a class="button primary" href="#listening/${day}">Explore the calls ↗</a><button class="button" data-csv="${day}">Download day data ↓</button></div></header><div class="stats-strip">${stat(summary.count, 'bird detections')}${stat(summary.species, 'species heard')}<div class="stat"><strong>${summary.first || '—'}</strong><span>first recorded call</span></div><div class="stat"><strong>${summary.last || '—'}</strong><span>last recorded call</span></div></div><div id="day-detail" aria-live="polite" aria-busy="true"><p class="loading">Opening the quarter-hour record…</p></div></div>`;
   }
 
   async function loadDay(day) {
@@ -428,6 +428,24 @@
       requestAnimationFrame(tick);
     });
   }
+  async function showChorus(hash) {
+    const [route, query] = hash.split('?');
+    const params = new URLSearchParams(query);
+    const atlas = route === 'atlas';
+    try {
+      const [core, view] = await Promise.all([
+        import('./chorus-core.js?v=%%CHORUS_CORE%%'),
+        atlas ? import('./atlas.js?v=%%ATLAS%%') : import('./listening.js?v=%%LISTENING%%'),
+      ]);
+      if (currentHash !== hash) return;
+      core.init(DATA, loadDay, () => currentHash);
+      if (atlas) await view.renderAtlas(hash, params);
+      else await view.renderListening(hash, route.slice('listening/'.length), params);
+    } catch {
+      if (currentHash === hash) main.innerHTML = '<p class="empty">This view could not load. <a href="#daybook">Open the daybook</a> or <button class="button" id="retry-chorus">Try again</button></p>';
+    }
+  }
+
   function render() {
     const hash = location.hash.slice(1) || 'home';
     if (hash === 'main') {main.focus(); return;}
@@ -435,7 +453,13 @@
     leaveFrame(); currentHash = hash;
     if (hash === 'frame') {enterFrame(); return;}
     let view, title, section;
-    if (hash === 'paintings') {view = paintingsView(); title = 'Paintings'; section = 'paintings';}
+    const chorus = /^atlas(?:\?|$)|^listening\//.test(hash);
+    if (chorus) {
+      section = hash.startsWith('atlas') ? 'atlas' : 'daybook';
+      title = section === 'atlas' ? 'Chorus atlas' : 'Listening journal';
+      view = '<p class="loading" role="status">Reading the archive…</p>';
+    }
+    else if (hash === 'paintings') {view = paintingsView(); title = 'Paintings'; section = 'paintings';}
     else if (hash.startsWith('p-')) {view = paintingView(hash.slice(2)); title = 'A painting'; section = 'paintings';}
     else if (hash === 'birds') {view = birdsView(); title = 'Birds'; section = 'birds';}
     else if (hash.startsWith('b-')) {view = birdView(hash.slice(2)); title = bySlug.get(hash.slice(2))?.name || 'A bird'; section = 'birds';}
@@ -447,6 +471,7 @@
     else if (hash === 'seasons') {view = seasonsView(); title = 'Seasons'; section = 'seasons';}
     else {view = home(); title = null; section = 'home';}
     main.innerHTML = view;
+    if (chorus) showChorus(hash);
     document.title = title ? `${title} · ${DATA.title}` : DATA.title;
     document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
     window.scrollTo(0, 0); animateCounters();
@@ -493,6 +518,7 @@
       else replayTimer = setInterval(() => {replaySlot = (replaySlot + 1) % 96; updateReplay();}, 320);
       button.textContent = replayTimer ? 'Ⅱ Pause replay' : '▶ Play the day'; button.setAttribute('aria-pressed', Boolean(replayTimer));
     }
+    if (button.id === 'retry-chorus') render();
     if (button.id === 'retry-day') showDay(currentHash.slice(4));
     if (button.dataset.csv) {
       try {

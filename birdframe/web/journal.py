@@ -63,7 +63,7 @@ def journal_day(ctx, day, now, floor):
             "id": rec.id, "style": rec.style, "made": rec.generated_at.strftime("%H:%M"),
             "made_day": rec.generated_at.date().isoformat(), "fallback": "(fallback)" in rec.style,
             "url": f"/api/image/{rec.id}?w=960",
-            "cast": [n for n in profile.get("cast", []) if n in visible],
+            "cast": [n for n in profile.get("cast", []) if n in visible] if "(fallback)" not in rec.style else [],
             "delivery": ctx.store.delivery(rec.id),
         })
     return {**result, "images": images}
