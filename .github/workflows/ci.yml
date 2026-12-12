@@ -5,11 +5,16 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install uv
         run: curl -LsSf https://astral.sh/uv/install.sh | sh
       - name: Install libsndfile
         run: brew install libsndfile
       - name: Sync deps
         run: uv sync --extra dev --python 3.12
-      - name: Run tests
+      - name: Run Python tests
         run: uv run pytest -q
+      - name: Run Node tests
+        run: node --test tests/js/*.test.cjs

@@ -1,6 +1,7 @@
 from birdframe.styles import (
-    load_styles, choose_style, recommend_styles, DEFAULT_STYLES_DIR, Style,
+    load_styles, choose_style, recommend_styles, DEFAULT_STYLES_DIR, SAMPLE_SCENE, Style,
 )
+from birdframe.rollup import build_prompt
 
 
 def _write(dir, name, prompt, avoid=""):
@@ -46,6 +47,8 @@ def test_shipped_styles_are_valid():
         assert s.avoid  # every shipped style lists things to avoid
         assert s.description and s.lineage and s.medium and s.palette
         assert s.affinities
+        assert not any(char.isdigit() for char in s.prompt + s.avoid)
+        assert not any(char.isdigit() for char in build_prompt(s, SAMPLE_SCENE))
 
 
 def test_responsive_choice_is_explainable_and_deterministic():
@@ -60,3 +63,16 @@ def test_responsive_choice_is_explainable_and_deterministic():
     assert ranked[0].matched == ("dawn-heavy", "spring")
     assert "dawn" in ranked[0].reason
     assert choose_style(styles, "responsive", 42, profile=profile).name == "dawn"
+
+
+def test_recent_uses_downrank_responsive_styles_without_overriding_pin():
+    styles = [
+        Style("dawn", "x {scene}", affinities=("dawn-heavy", "spring")),
+        Style("woodcut", "x {scene}", affinities=("spring",)),
+    ]
+    profile = {"tags": ["spring", "dawn-heavy"]}
+    history = ["dawn", "dawn"]
+    ranked = recommend_styles(styles, profile, 42, recent_styles=history)
+    assert ranked[0].style.name == "woodcut"
+    assert "Recent use" in ranked[1].reason
+    assert choose_style(styles, "pinned", 42, "dawn", profile, recent_styles=history).name == "dawn"

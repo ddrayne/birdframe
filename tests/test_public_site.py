@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from birdframe.config import Config
 from birdframe.public_site import SitePublisher, build_site, deploy
 from birdframe.store import Detection, Store
 from birdframe.styles import Style
@@ -204,6 +205,27 @@ def test_publisher_remembers_its_last_upload_across_restarts(tmp_path):
     assert uploads == [7, 7]
 
 
+def test_painting_lookup_failure_backs_off_and_releases_worker(caplog, mocker):
+    clock = Clock()
+    lookup = mocker.Mock(side_effect=[OSError("private path"), None,
+                                     OSError("private path"), None, None])
+    publisher = SitePublisher(lambda: {"paintings": 0}, latest=lookup, clock=clock)
+    assert not publisher.maybe_publish()  # failed on the scheduler thread
+    assert "OSError" in publisher.status["error"]
+    assert not publisher.due() and lookup.call_count == 1
+    clock.now += 1800
+    # The second lookup, in the worker, can fail after a successful due check.
+    thread = mocker.patch("birdframe.public_site.threading.Thread")
+    assert publisher.maybe_publish()
+    thread.call_args.kwargs["target"]()
+    assert not publisher.status["running"] and not publisher.due()
+    assert "private path" not in caplog.text + publisher.status["error"]
+    clock.now += 1800
+    assert publisher.due()
+    assert publisher.run_once() == {"paintings": 0}
+    assert publisher.status["error"] is None
+
+
 def test_publisher_records_a_failed_build_without_raising():
     def boom():
         raise RuntimeError("disk full")
@@ -276,6 +298,17 @@ def test_public_recordings_are_opt_in_filtered_and_removed_when_disabled(tmp_pat
     assert not list((out / 'audio').glob('*'))
     assert not list((out / 'recordings').glob('*'))
     assert 'clip' not in _data(out)['species'][0]
+
+
+def test_public_audio_requires_an_explicit_toml_boolean(tmp_path, mocker):
+    store, out = _archive(tmp_path), tmp_path / "site"
+    path = tmp_path / "config.toml"
+    clips = mocker.spy(store, "clips_for_day")
+    for value in ('"false"', '"true"', '"off"', '1'):
+        path.write_text(f"public_audio = {value}\n")
+        build_site(store, STYLES, out, geo_lookup=GEO,
+                   public_audio=Config.load(path).public_audio)
+        clips.assert_not_called()
 
 
 def test_public_seasons_reuse_filtered_profiles_without_coordinates(tmp_path):
@@ -378,3 +411,97 @@ def test_heartbeat_status_failure_and_restart_preserve_last_success(tmp_path):
     assert uploads[-1]['recorder'] == 'attention'
     assert uploads[-1]['siteUpdatedAt'] == uploads[0]['siteUpdatedAt']
     assert '/private' not in json.dumps(uploads)
+
+
+def test_export_preserves_foreign_files_and_rejects_private_destinations(tmp_path):
+    import pytest
+    store, out = _archive(tmp_path), tmp_path / "site"
+    for folder, filename in (("images", "family.png"), ("art", "notes.json"),
+                             ("audio", "other.ogg"), ("recordings", "other.json"),
+                             ("daily", "other.json")):
+        path = out / folder / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("keep")
+    build_site(store, STYLES, out, geo_lookup=GEO)
+    build_site(store, STYLES, out, geo_lookup=GEO)
+    for folder, filename in (("images", "family.png"), ("art", "notes.json"),
+                             ("audio", "other.ogg"), ("recordings", "other.json"),
+                             ("daily", "other.json")):
+        assert (out / folder / filename).read_text() == "keep"
+    for private in (tmp_path, tmp_path / "images", tmp_path / "clips" / "export"):
+        with pytest.raises(ValueError):
+            build_site(store, STYLES, private, geo_lookup=GEO)
+
+
+def test_public_audio_requires_reliable_evidence_for_its_day(tmp_path):
+    import numpy as np
+    import soundfile as sf
+    store, out = _archive(tmp_path), tmp_path / "site"
+    path = tmp_path / "clip.ogg"
+    sf.write(path, np.zeros(16000), 16000, format="OGG", subtype="VORBIS")
+    store.add_detection(Detection(datetime(2026, 7, 7, 7), "Erithacus rubecula", "European Robin", .56))
+    store.upsert_clip("2026-07-07", "European Robin", "Erithacus rubecula", .56,
+                      str(path), datetime(2026, 7, 7, 7))
+    build_site(store, STYLES, out, geo_lookup=GEO, public_audio=True)
+    data = _data(out)
+    day = json.loads((out / "daily/2026-07-07.json").read_text())
+    assert data["recordingCount"] == 0
+    assert "clip" not in day["birds"][0]
+    assert data["totalDetections"] == sum(d["count"] for d in data["days"])
+
+
+def test_public_receipt_requires_physical_completion_and_uses_cast(tmp_path):
+    store, out = _archive(tmp_path), tmp_path / "site"
+    image = store.recent_images(limit=10)[-1]
+    with store._conn:
+        store._conn.execute("UPDATE images SET art_profile=? WHERE id=?",
+                            (json.dumps({"cast": []}), image.id))
+    for state, simulated, expected in (("completed", True, False),
+                                       ("accepted", False, False),
+                                       ("completed", False, True)):
+        store.update_delivery(image.id, datetime(2026, 7, 5, 22), "job", "item", state, simulated)
+        build_site(store, STYLES, out, geo_lookup=GEO)
+        painting = _data(out)["paintings"][0]
+        assert painting["frame"] is True and painting["displayed"] is expected
+        assert painting["birds"] == []
+        assert "job" not in painting and "item" not in painting
+
+
+def test_unrelated_files_never_go_to_directory_uploader(tmp_path):
+    store, out = _archive(tmp_path), tmp_path / "site"
+    out.mkdir()
+    foreign = out / "personal-notes.txt"
+    foreign.write_text("private")
+    uploads = []
+    publisher = SitePublisher(lambda: build_site(store, STYLES, out, geo_lookup=GEO),
+                              latest=lambda: 1, deploy=lambda: uploads.append(True))
+    assert not publisher.run_once(force_deploy=True)
+    assert not uploads and "unexpected" in publisher.status["error"]
+    assert foreign.read_text() == "private"
+
+
+def test_export_refuses_unrelated_home_page_and_symlinked_files(tmp_path):
+    import pytest
+    store, out = _archive(tmp_path), tmp_path / "site"
+    out.mkdir()
+    index = out / "index.html"
+    index.write_text("my old page")
+    with pytest.raises(ValueError):
+        build_site(store, STYLES, out, geo_lookup=GEO)
+    assert index.read_text() == "my old page"
+    index.unlink()
+    (out / "art").mkdir()
+    (out / "art" / "old.json").symlink_to(store.path)
+    with pytest.raises(ValueError, match="nested|symlink"):
+        build_site(store, STYLES, out, geo_lookup=GEO)
+
+
+def test_legacy_archive_adopts_only_linked_inventory(tmp_path):
+    from birdframe.public_files import MANIFEST, owned_files, verify_upload
+    store, out = _archive(tmp_path), tmp_path / "site"
+    build_site(store, STYLES, out, geo_lookup=GEO)
+    initial = owned_files(out)
+    verify_upload(out)
+    assert any(name.startswith("art/") for name in initial)
+    (out / MANIFEST).unlink()
+    assert owned_files(out) == initial

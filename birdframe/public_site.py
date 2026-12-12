@@ -19,6 +19,7 @@ import re
 import shlex
 import subprocess
 import threading
+import tempfile
 import time
 from collections import Counter
 from datetime import date, datetime, timezone
@@ -187,7 +188,22 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
     paintings no longer in the archive are removed.
     """
     now = now or datetime.now()
-    out_dir = Path(out_dir).expanduser()
+    out_dir = Path(out_dir).expanduser().resolve()
+    # Never treat the archive, or an ancestor of it, as a disposable export.
+    store_path = getattr(store, "path", None)
+    if store_path and Path(store_path).resolve().is_relative_to(out_dir):
+        raise ValueError("Public export must be separate from the data directory")
+    if store_path:
+        data_root = Path(store_path).resolve().parent
+        if any(out_dir.is_relative_to(data_root / name) for name in ("images", "clips")):
+            raise ValueError("Public export cannot be inside the private archive")
+    config_root = (Path.home() / ".config" / "birdframe").resolve()
+    if out_dir.is_relative_to(config_root) or config_root.is_relative_to(out_dir):
+        raise ValueError("Public export must be separate from configuration")
+    from birdframe.public_files import MANIFEST, owned_files
+    manifest = out_dir / MANIFEST
+    owned = owned_files(out_dir)
+    generated = set()
     geo_lookup = geo_lookup or {}
     title = title or f"The {place} Window"
     style_by_name = {s.name: s for s in styles}
@@ -231,17 +247,22 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
         store, species, listening, profiles=profiles, sun_lookup=sun_lookup)
     # Audio is an explicit owner choice; metadata and files are pruned when off.
     from birdframe.public_audio import export_recordings
+    if not isinstance(public_audio, bool):
+        log.warning("Ignoring invalid public_audio setting. Use true or false without quotes.")
+        public_audio = False
     audio_count = export_recordings(store, species if public_audio else [],
-                                   daily_payloads if public_audio else {}, out_dir)
+                                   daily_payloads if public_audio else {}, out_dir,
+                                   owned=owned, generated=generated)
     daily_by_date = {row["day"]: row for row in daily_summaries}
     day_versions = {}
     daily_dir = out_dir / "daily"
     for day, payload in daily_payloads.items():
+        generated.add(f"daily/{day}.json")
         day_versions[day] = day_version(payload)
         _write_atomic(daily_dir / f"{day}.json", json.dumps(payload, separators=(",", ":")).encode())
     if daily_dir.exists():
         for stale in daily_dir.glob("*.json"):
-            if stale.stem not in daily_payloads:
+            if stale.stem not in daily_payloads and f"daily/{stale.name}" in owned and not stale.is_symlink():
                 stale.unlink()
 
     images_dir = out_dir / "images"
@@ -256,9 +277,16 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
         style = style_by_name.get(rec.style)
         urls = _encode_widths(src, images_dir, edition_id)
         keep.update(Path(url).name for url in urls.values())
+        generated.update(urls.values())
+        generated.add(f"art/{edition_id}.json")
         _write_atomic(art_dir / f"{edition_id}.json", json.dumps(
             {"prompt": rec.prompt}, ensure_ascii=False).encode())
         keep.add(f"{edition_id}.json")
+        receipt = store.delivery(rec.id) if callable(getattr(store, "delivery", None)) else None
+        displayed = bool(receipt and receipt.get("state") == "completed"
+                         and receipt.get("simulated") is False)
+        cast = (rec.art_profile or {}).get("cast")
+        painted_birds = cast if isinstance(cast, list) and all(isinstance(n, str) for n in cast) else rec.species
         paintings.append({
             "id": edition_id, "day": rec.source_day,
             "made": rec.generated_at.isoformat(timespec="minutes"),
@@ -266,8 +294,8 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
             "medium": style.medium if style else "", "lineage": style.lineage if style else "",
             "reason": _OWNER_REASONS.get(rec.style_reason, rec.style_reason),
             "character": _character(rec.art_profile),
-            "birds": [name for name in rec.species if name in names],
-            "frame": rec.posted_at is not None, "images": urls,
+            "birds": [name for name in painted_birds if name in names],
+            "frame": rec.posted_at is not None, "displayed": displayed, "images": urls,
         })
 
     by_day: dict[str, list[str]] = {}
@@ -309,7 +337,19 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
 
     if photo_cache is not None:
         from birdframe.bird_photos import enrich_species
-        enrich_species(species, photo_cache, out_dir)
+        # The photo helper prunes its target directory by extension. Give it a
+        # staging directory so it cannot remove files belonging to the owner.
+        with tempfile.TemporaryDirectory(prefix="birdframe-photos-") as stage:
+            stage_path = Path(stage)
+            enrich_species(species, photo_cache, stage_path)
+            for source in (stage_path / "birds").glob("*.webp"):
+                generated.add(f"birds/{source.name}")
+                _write_atomic(out_dir / "birds" / source.name, source.read_bytes())
+        for item in owned - generated:
+            if re.fullmatch(r"birds/[a-f0-9]{20}\.webp", item):
+                stale = out_dir / item
+                if not stale.is_symlink():
+                    stale.unlink(missing_ok=True)
 
     from birdframe.public_insights import field_notes
     site['fieldNotes'] = insight_writer(site) if insight_writer else field_notes(site)
@@ -362,7 +402,9 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
 
     for folder in (images_dir, art_dir):   # drop what the archive no longer has
         for stale in (p for p in folder.glob("*") if p.name not in keep) if folder.exists() else ():
-            stale.unlink()
+            if f"{folder.name}/{stale.name}" in owned and not stale.is_symlink():
+                stale.unlink()
+    _write_atomic(manifest, json.dumps(sorted(generated)).encode())
     # What the site says, apart from when it was built: lets a deploy skip an
     # upload when nothing has changed since the last one.
     return {"paintings": len(paintings), "species": len(species), "days": len(days),
@@ -437,14 +479,28 @@ class SitePublisher:
         if self.state_path:
             _write_atomic(self.state_path, json.dumps(self._deployed).encode())
 
+    def _check_latest(self) -> tuple[bool, int | None]:
+        """Distinguish an empty archive (success, None) from a failed lookup."""
+        try:
+            return True, self.latest()
+        except Exception as exc:
+            # An exception can contain private paths or connection details.
+            message = f"Latest painting lookup failed ({type(exc).__name__})"
+            log.warning("%s", message)
+            self.status["error"] = message
+            self._failed_at = self.clock()
+            return False, None
+
     def due(self) -> bool:
         if self._running:
             return False
         now = self.clock()
         if self._failed_at is not None and now - self._failed_at < self.retry_seconds:
             return False
-        latest = self.latest()
-        if self._last_build is None or latest != self._built_for:
+        ok, latest = self._check_latest()
+        if not ok:
+            return False
+        if self._failed_at is not None or self._last_build is None or latest != self._built_for:
             return True
         if self.deploy and latest != self._deployed.get("painting"):
             return True                    # a painting still waiting for its upload
@@ -472,8 +528,10 @@ class SitePublisher:
         return self.clock() - float(last.get("at", 0)) >= self.deploy_seconds
 
     def run_once(self, force_deploy: bool = False) -> dict:
-        latest = self.latest()
         try:
+            ok, latest = self._check_latest()
+            if not ok:
+                return {}
             summary = self.build()
             self._built_for = latest
             self.status.update(summary, built_at=datetime.now().isoformat(timespec="seconds"),
@@ -497,6 +555,11 @@ class SitePublisher:
                                  "staleAfterSeconds": max(900, 3 * interval)}
                     _write_atomic(Path(summary["path"]) / "freshness.json",
                                   json.dumps(freshness, separators=(",", ":")).encode())
+                if summary.get("path"):
+                    from birdframe.public_files import MANIFEST, verify_upload
+                    root = Path(summary["path"])
+                    if (root / MANIFEST).is_file():
+                        verify_upload(root)
                 url = self.deploy() or self._deployed.get("url")
                 self._deployed = {"painting": latest, "fingerprint": fingerprint,
                                   "at": self.clock(), "url": url, "site_updated_at": updated_at,

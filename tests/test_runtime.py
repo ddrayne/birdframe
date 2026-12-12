@@ -298,3 +298,77 @@ def test_restart_treats_unposted_scheduled_image_as_handled(tmp_path):
     )
     assert rt.last_post == _dt(2026, 7, 5, 21)
     rt.tick(_dt(2026, 7, 5, 22, 0))
+
+
+def test_pause_discards_inflight_inference_before_any_commit(tmp_path):
+    import threading
+    import time
+    import numpy as np
+    from birdframe.listener import AudioListener
+
+    entered, release = threading.Event(), threading.Event()
+    when = datetime(2026, 7, 5, 6)
+    class SlowDetector:
+        sample_rate = 10
+        def predict_chunk(self, audio, sr, at):
+            entered.set()
+            assert release.wait(2)
+            return [Detection(at, 'Erithacus rubecula', 'European Robin', .9)]
+
+    store = Store(tmp_path / 'db.sqlite')
+    runtime = Runtime.for_test(store, SlowDetector(), now=lambda: when)
+    runtime.clips_dir = tmp_path / 'clips'
+    firsts = []
+    runtime.on_first_ever = firsts.append
+    listener = AudioListener(10, 1, 0, None, runtime.on_chunk, ensure_unmuted=lambda _: False,
+                             on_chunk_guarded=runtime.on_chunk_guarded)
+    thread = threading.Thread(target=listener._detect_run, daemon=True)
+    thread.start()
+    try:
+        listener._queue_chunk(np.ones(10, dtype=np.float32), when, 0)
+        assert entered.wait(2)
+        listener.pause()
+        listener.resume()  # generation must still invalidate the earlier inference
+        release.set()
+        deadline = time.monotonic() + 2
+        while listener._processing_started_at is not None and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert store.species_for_day(when) == []
+        assert not (tmp_path / 'clips').exists()
+        assert not runtime.new_species_today and firsts == []
+        with store._lock:
+            assert store._conn.execute('SELECT count(*) FROM listening_intervals').fetchone()[0] == 0
+    finally:
+        release.set()
+        listener.stop()
+        thread.join(2)
+
+
+def test_clip_uses_segment_shoulders_and_private_atomic_files(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+    from pathlib import Path
+    from unittest.mock import patch
+    when = datetime(2026, 7, 5, 6)
+    store = Store(tmp_path / 'db.sqlite')
+    detector = FakeDetector([])
+    detector.sample_rate = 8000
+    runtime = Runtime.for_test(store, detector, now=lambda: when)
+    runtime.clips_dir = tmp_path / 'clips'
+    audio = np.zeros(8000 * 8, dtype=np.float32)
+    det = Detection(when, 'Erithacus rubecula', 'European Robin', .8,
+                    segment_start_s=2, segment_end_s=4)
+    runtime._save_clip(audio, det, when)
+    path = Path(store.clip_path('2026-07-05', 'European Robin'))
+    assert sf.info(path).frames == 4 * 8000
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    original = path.read_bytes()
+    better = Detection(when, 'Erithacus rubecula', 'European Robin', .9)
+    with patch('soundfile.write', side_effect=OSError('interrupted')):
+        runtime._save_clip(audio, better, when)
+    assert path.read_bytes() == original
+    assert store.best_clip_confidence('2026-07-05', 'European Robin') == .8
+    assert list(path.parent.iterdir()) == [path]
+    runtime._save_clip(audio, better, when)
+    assert sf.info(path).frames == len(audio)  # unknown offsets retain the chunk

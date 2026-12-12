@@ -134,23 +134,35 @@ class _DarwinCoreAudio:
             ctypes.byref(value)), "input mute write")
 
 
+def _named_device(sdk: CoreAudioControl, device_name: str | None) -> int | None:
+    if not isinstance(device_name, str) or not device_name.strip():
+        return None
+    wanted = device_name.strip().casefold()
+    matches = [d for d in sdk.devices() if sdk.name(d).casefold() == wanted]
+    # A duplicate name is not enough to identify a dedicated device safely.
+    return matches[0] if len(matches) == 1 else None
+
+
+def input_mute_state(device_name: str | None, sdk: CoreAudioControl | None = None) -> bool | None:
+    """Read the selected or default input mute without changing it."""
+    if sdk is None:
+        if sys.platform != "darwin":
+            return None
+        sdk = _DarwinCoreAudio()
+    device = _named_device(sdk, device_name) if device_name and device_name.strip() else sdk.default_input_device()
+    return sdk.input_muted(device) if device is not None else None
+
+
 def ensure_input_unmuted(device_name: str | None,
                          sdk: CoreAudioControl | None = None) -> bool:
-    """Clear a configured/default input's hidden CoreAudio mute when present.
-
-    Returns True only when a mute was actually cleared. Unsupported platforms,
-    absent devices, and devices without a mute feature are harmless no-ops.
-    """
+    """Explicitly repair only an unambiguously named input, never the default."""
+    if not isinstance(device_name, str) or not device_name.strip():
+        return False
     if sdk is None:
         if sys.platform != "darwin":
             return False
         sdk = _DarwinCoreAudio()
-    if device_name:
-        wanted = device_name.casefold()
-        device = next((d for d in sdk.devices()
-                       if sdk.name(d).casefold() == wanted), None)
-    else:
-        device = sdk.default_input_device()
+    device = _named_device(sdk, device_name)
     if device is None or sdk.input_muted(device) is not True:
         return False
     sdk.set_input_muted(device, False)

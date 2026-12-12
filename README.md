@@ -9,8 +9,8 @@ your own growing bird census.
 It runs quietly in the background on a Mac (a menu-bar app plus a local web
 dashboard) or on a Raspberry Pi (just the dashboard, which is made for your
 phone), with a continuous *audio → BirdNET → SQLite → gpt-image → frame*
-pipeline. Audio is analysed in memory and never written to disk (only short
-best-of clips per species are kept, so you can listen back). The Inky frame
+pipeline. Analysis runs in memory. Birdframe saves a short local recording
+for each species and day to let you listen back. The Inky frame
 is optional, and the journal can be published as a public website.
 
 <p align="center">
@@ -55,6 +55,45 @@ Charts expose exact counts and species composition on hover or tap. The full
 archive remains visible throughout; filters derive views without changing or
 discarding stored detections.
 
+### Explore a day
+
+Choose **Today → Explore the calls**, or open a date in **Journal**. The
+listening view pairs each edition with the detections for that date. Choose
+a bird and tap its clock or move the slider. The longest bar marks its busiest
+quarter-hour. Gold around the dial shows daylight. Playback uses the best
+available recording for that bird on that date, with its own timestamp.
+A painting's brief names the intended subjects. The model may draw them
+differently.
+
+**Seasons → Chorus atlas** aligns four weeks of confirmed and probable calls
+around each day's sunrise. Drag to rotate, use the arrow keys to change the
+angle or date, or choose Flat view to see overlapping peaks. A selected day's
+link opens the busiest plotted quarter and the bird heard most often in it.
+Each row covers six hours either side of sunrise, within the same calendar day.
+The day list counts the full date. Older dates have unknown listening time.
+New coverage measures the union of successfully analysed audio intervals,
+including quiet ones. A gap alone cannot establish that a bird was silent.
+
+### Painting and delivery
+
+New configurations use `gpt-image-2.5-sunburst` at high quality. Settings
+lets you select a provider, model and quality. Existing explicit choices
+are preserved. Narration uses `narration_model` in config.toml and falls back
+to a local sentence. The default is `gpt-5.6-luna`.
+
+Morning editions feature one subject. Later editions use up to three, drawn
+from the evidence available by render time. The archive keeps the full eligible
+species list and the brief separately. A scheduled slot is reserved before
+work begins. A restart leaves an interrupted slot handled because the provider
+may already have processed it. A quota rejection pauses automatic submissions
+to that provider for up to six hours. Explicit manual generations and style
+examples may incur separate charges. Settings shows the latest render attempt.
+
+The frame can accept a job before it has refreshed. With a compatible frame
+server, Birdframe checks the job for a bounded period without resending it.
+The Pictures view distinguishes acceptance, completion and simulation. A
+completed job records a past event. Other clients can change the panel later.
+
 ## What it does
 
 - **Listens continuously** and identifies birds, filtered to species plausible
@@ -63,10 +102,13 @@ discarding stored detections.
   how clearly it was heard, how likely it is here, and how often — into a
   **confirmed / probable / tentative** tier with plain-language reasons.
   Doubtful detections are shown but cordoned off, and kept out of the artwork.
-- **Records a clip** of the best detection per species per day — press play and
-  hear the actual bird (and tell real ones from a mishearing).
-- **Paints the day.** Once a day (or on demand) it composes the day's confident
-  birds into a picture with OpenAI gpt-image. A responsive art director matches
+- **Records a clip** of the best detection per species per day. New clips
+  include one second of context on each available side of a timed detection.
+  If the detector provides no usable segment, the clip covers the whole chunk.
+  Pausing closes the microphone and discards pending audio. The app leaves
+  system mute controls alone.
+- **Paints the day.** On schedule or on demand, it composes a picture
+  with OpenAI or Gemini. A responsive art director matches
   the day's timing, richness, weather, balance, and first arrivals to one of 21
   fully editable visual traditions; rotation and a pinned house style remain
   available. Detection volume controls rhythm and density, never a fictional
@@ -228,7 +270,26 @@ species/day, including any background sound in that clip. The listening room
 opens one clear recording per species; bird profiles browse every saved day,
 and the daybook offers inline playback. Audio loads only when a visitor presses
 play, and a better recording gets a new content-addressed URL. Turning the
-setting off removes the exported recordings on the next build and upload.
+setting off removes owned recordings on the next successful build and upload.
+Each recording must also pass that day's reliability checks. For a recording
+you want to keep locally, use the exact species name and date on the recorder.
+
+```sh
+uv run birdframe clip-private 2026-12-11 'European Robin'
+uv run birdframe clip-private --list
+uv run birdframe clip-private --release 2026-12-11 'European Robin'
+```
+
+An exclusion also covers future replacements for that species and day.
+It takes effect in the next build that reads the exclusion. The live site
+changes after upload. Prior downloads cannot be recalled. Identical files are
+withheld together, but different recordings can contain the same background
+sound. Leave public audio off when that matters.
+
+Use a dedicated export folder. The builder tracks its files in
+`.birdframe-owned.json` and can adopt the previous journal's linked files.
+It refuses private archive destinations and symlinks. Unexpected files in
+the export stop the directory uploader. Keep unrelated material elsewhere.
 
 Photographs and short Wikipedia introductions are cached locally, with their
 source, author and license credits. Each build resolves at most two missing
@@ -503,6 +564,7 @@ listener is running.
 
 ```sh
 uv run pytest                 # full suite (no model download or API spend needed)
+node --test tests/js/*.cjs    # atlas and public status tests
 BIRDFRAME_SMOKE=1 uv run pytest tests/test_smoke.py -s   # opt-in real-model check
 ```
 

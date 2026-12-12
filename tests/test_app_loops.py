@@ -7,7 +7,10 @@ import threading
 
 from types import SimpleNamespace
 
-from birdframe.app import _first_notice_in, _scheduler_step, _serve_headless, _warm_seasons
+import pytest
+
+from birdframe.app import (_first_notice_in, _scheduler_step, _serve_headless,
+                           _start_scheduler, _warm_seasons)
 
 
 class FakeRuntime:
@@ -34,6 +37,19 @@ def test_scheduler_step_restarts_before_posting():
     _scheduler_step(runtime, datetime(2026, 9, 25, 4, 0), exit_process=exits.append)
     assert exits == [0]
     assert runtime.ticks == []
+
+
+def test_scheduler_survives_a_failed_public_site_check(mocker, caplog):
+    runtime = FakeRuntime()
+    site = mocker.Mock()
+    site.maybe_publish.side_effect = [RuntimeError("private detail"), False]
+    thread = mocker.patch("birdframe.app.threading.Thread")
+    mocker.patch("time.sleep", side_effect=[None, StopIteration])
+    _start_scheduler(runtime, site)
+    with pytest.raises(StopIteration):
+        thread.call_args.kwargs["target"]()
+    assert len(runtime.ticks) == site.maybe_publish.call_count == 2
+    assert "RuntimeError" in caplog.text and "private detail" not in caplog.text
 
 
 def test_seasons_are_warmed_in_the_background_and_failures_stay_quiet(caplog):

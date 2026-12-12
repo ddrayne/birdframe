@@ -7,6 +7,8 @@ from pathlib import Path
 import tomlkit
 
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "birdframe" / "config.toml"
+DEFAULT_OPENAI_MODEL = "gpt-image-2.5-sunburst"
+DEFAULT_NARRATION_MODEL = "gpt-5.6-luna"
 
 DEFAULTS = {
     "place_name": "Edinburgh",     # how prompts and the public site name the place
@@ -36,7 +38,7 @@ DEFAULTS = {
     "frame_saturation": 0.6,
     "style_mode": "responsive",    # responsive | rotate | pinned
     "pinned_style": "",
-    "openai_model": "gpt-image-2",  # current flagship image model
+    "openai_model": DEFAULT_OPENAI_MODEL,
     "image_provider": "openai",    # openai | gemini — which paid painter to use
     "gemini_model": "gemini-3-pro-image",  # Nano Banana Pro
     "image_quality": "high",
@@ -56,6 +58,7 @@ DEFAULTS = {
     "public_site_title": "",       # "" = "The <place_name> Window"
     "public_deploy_command": "",   # run after each build; {dir} is the built folder
     "public_insights_model": "gpt-5.6-luna",
+    "narration_model": DEFAULT_NARRATION_MODEL,
     "public_insights": False,      # optional cached OpenAI field notes (at most one attempt / 6h)
     "public_audio": False,         # opt in to publishing saved bird clips (includes background sound)
     "public_refresh_minutes": 60,  # rebuild bird data; paintings always trigger a build
@@ -111,6 +114,7 @@ class Config:
     public_site_title: str
     public_deploy_command: str
     public_insights_model: str
+    narration_model: str
     public_insights: bool
     public_audio: bool
     public_refresh_minutes: float

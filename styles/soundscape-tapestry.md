@@ -19,7 +19,7 @@ weather-led earth colours with bright plumage threads
 all-day, even-chorus, species-rich, rain, wind, autumn
 
 ## Prompt
-A poetic handwoven soundscape tapestry depicting {scene}. The day runs from dark predawn at the top through daylight to night below; each species contributes a distinctive coloured thread and accurate small woven bird portrait, while actual activity density changes knotting, texture and overlap. Silences are broad fields of linen. Tactile fibres, slight handmade irregularity, portrait hanging. Never turn detections into a count of birds.
+A handwoven soundscape tapestry depicting {scene}. Let each named bird supply a distinctive thread colour and a clear woven silhouette. Vary the knotting and texture around generous fields of linen. Keep the arrangement open and the plumage marks legible. Tactile fibres, slight handmade irregularity, portrait hanging.
 
 ## Avoid
 literal spectrogram software, axes, labels, synthetic gradients, repeated birds, machine-perfect weave, watermarks

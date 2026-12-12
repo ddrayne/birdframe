@@ -151,7 +151,7 @@ def test_watchdog_waits_for_missing_input_then_restarts_when_it_appears(
         if len(attempts) == 3:
             listener.stop()
 
-    monkeypatch.setattr(listener._stop, "wait", after_attempt)
+    monkeypatch.setattr(listener._wake, "wait", after_attempt)
     listener._capture_run()
     assert attempts == [device] * 3
     assert probes == [device] * 2
@@ -230,3 +230,119 @@ def test_missing_microphone_at_startup_does_not_create_process_restart_loop():
     listener._recover(
         "audio error: Error opening InputStream: Internal PortAudio error")
     assert listener.health_snapshot()["restart_required"] is False
+
+
+def test_pause_closes_stream_and_discards_partial_audio_on_resume(monkeypatch):
+    import threading
+    import time
+
+    streams, chunks = [], []
+    opened = threading.Event()
+
+    class Stream:
+        def __init__(self, **kwargs):
+            self.callback = kwargs['callback']
+            self.closed = threading.Event()
+            streams.append(self)
+
+        def __enter__(self):
+            opened.set()
+            return self
+
+        def __exit__(self, *args):
+            self.closed.set()
+
+        def feed(self, values):
+            a = np.asarray(values, dtype=np.float32).reshape(-1, 1)
+            self.callback(a, len(a), None, None)
+
+    monkeypatch.setitem(sys.modules, 'sounddevice', SimpleNamespace(InputStream=Stream))
+    listener = AudioListener(sample_rate=1, chunk_seconds=4, overlap_seconds=0,
+                             device='test', on_chunk=lambda audio, when: chunks.append(audio),
+                             ensure_unmuted=lambda _: False)
+
+    def until(predicate):
+        deadline = time.monotonic() + 3
+        while not predicate() and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert predicate()
+
+    listener.start()
+    try:
+        assert opened.wait(2)
+        first = streams[0]
+        first.feed([1, 2])
+        until(lambda: len(listener._chunker._buf) == 2)
+        listener.pause()
+        assert first.closed.wait(2)
+        assert listener.health_snapshot()['state'] == 'paused'
+        assert not listener.health_snapshot()['restart_required']
+        first.feed([20, 21])  # late callback from the old stream
+        time.sleep(.15)
+        assert len(streams) == 1
+        listener.resume()
+        until(lambda: len(streams) == 2)
+        streams[1].feed([3, 4, 5, 6])
+        until(lambda: len(chunks) == 1)
+        np.testing.assert_array_equal(chunks[0], [3, 4, 5, 6])
+    finally:
+        listener.stop()
+        listener.join(2)
+
+
+def test_pause_masks_watchdog_restart_while_intentionally_paused():
+    listener = _listener([200.0], detector_timeout_seconds=10)
+    with listener._lock:
+        listener._processing_started_at = 1.0
+    listener.pause()
+    health = listener.health_snapshot()
+    assert health['state'] == 'paused'
+    assert not health['healthy'] and not health['restart_required']
+    assert health['detector_processing_ago_s'] == 199
+
+
+def test_default_input_is_reported_muted_without_repair(monkeypatch):
+    import threading
+    import time
+    calls = []
+    opened = threading.Event()
+    class Stream:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): opened.set(); return self
+        def __exit__(self, *args): pass
+    monkeypatch.setitem(sys.modules, 'sounddevice', SimpleNamespace(InputStream=Stream))
+    listener = AudioListener(10, 1, 0, None, lambda *_: None,
+                             ensure_unmuted=lambda name: calls.append(name),
+                             input_muted=lambda name: True)
+    listener.start()
+    try:
+        assert opened.wait(2)
+        deadline = time.monotonic() + 2
+        while listener.health_snapshot()['state'] != 'muted' and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert listener.health_snapshot()['state'] == 'muted'
+        assert not listener.health_snapshot()['healthy']
+        assert calls == []
+    finally:
+        listener.stop()
+        listener.join(2)
+
+
+def test_pause_before_open_prevents_mute_repair(monkeypatch):
+    import threading
+    import time
+    repairs = []
+    monkeypatch.setitem(sys.modules, 'sounddevice', SimpleNamespace(InputStream=lambda **kw: None))
+    listener = AudioListener(10, 1, 0, 'USB Microphone', lambda *_: None,
+                             ensure_unmuted=lambda name: repairs.append(name),
+                             input_muted=lambda name: True)
+    listener.pause()
+    thread = threading.Thread(target=listener._capture_run, daemon=True)
+    thread.start()
+    try:
+        time.sleep(.15)
+        assert repairs == []
+        assert listener.health_snapshot()['state'] == 'paused'
+    finally:
+        listener.stop()
+        thread.join(2)

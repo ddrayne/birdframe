@@ -1,11 +1,12 @@
-import base64
 import io
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from PIL import Image
 
+import birdframe.artist as artist_module
 from birdframe.artist import Artist
-from birdframe.store import Store, Detection
+from birdframe.store import Store, Detection, SpeciesDay
 from birdframe.styles import Style
 
 
@@ -218,3 +219,87 @@ def test_scheduled_budget_scales_with_slot_count(tmp_path, mocker):
     store.add_detection(Detection(datetime(2026, 7, 5, 22), "Parus major", "Great Tit", 0.9))
     d = artist.generate(datetime(2026, 7, 5, 22, 30), trigger="scheduled", force_new=True)
     assert "(fallback)" in d.style              # 4th scheduled render is over budget
+
+
+def test_cutoff_and_sustained_solar_activity_direct_morning_and_evening(tmp_path, mocker):
+    client = mocker.Mock()
+    client.generate.return_value = _png()
+    caption = mocker.spy(artist_module, "compose_final")
+    store, artist = _artist(tmp_path, client, geo_lookup={"Rare species": .05})
+    zone = ZoneInfo("Europe/London")
+
+    def add(name, hour, minute, count, confidence=.92):
+        for _ in range(count):
+            store.add_detection(Detection(datetime(2026, 12, 11, hour, minute, tzinfo=zone),
+                                          name, name, confidence))
+
+    for name in ("Robin", "Blackbird", "Finch"):
+        store.add_detection(Detection(datetime(2026, 12, 10, 10, tzinfo=zone), name, name, .93))
+    add("Fieldfare", 3, 19, 1)
+    add("Finch", 7, 4, 15)
+    add("Robin", 7, 16, 4)
+    add("Robin", 7, 32, 4)
+    add("Unclear match", 7, 2, 30, .53)
+    add("Rare species", 7, 4, 30)
+    add("Blackbird", 15, 16, 4)
+    add("Blackbird", 15, 32, 4)
+    add("Late bird", 21, 1, 2)
+
+    morning = artist.generate(datetime(2026, 12, 11, 8, tzinfo=zone), trigger="scheduled",
+                              slot_time="08:00")
+    assert morning.art_profile["cast"] == ["Robin"]
+    assert morning.art_profile["morning"] == {"species": "Robin", "minute": 436.0}
+    assert morning.art_profile["cutoff"] == "2026-12-11T08:00:00+00:00"
+    assert morning.species == ["Finch", "Robin", "Fieldfare"]
+    assert "Finch" not in morning.prompt and "Fieldfare" not in morning.prompt
+    assert "Blackbird" not in morning.prompt
+    assert "opened the dawn chorus" not in morning.prompt
+    assert caption.call_args.args[2] == ["Robin"]
+
+    artist.scheduled_slot_count = 2
+    evening = artist.generate(datetime(2026, 12, 11, 20, tzinfo=zone), trigger="scheduled",
+                              slot_time="20:00")
+    assert evening.art_profile["cast"] == ["Blackbird", "Robin", "Finch"]
+    assert evening.art_profile["evening"] == {"species": "Blackbird", "minute": 932.0}
+    assert set(evening.species) == {"Finch", "Robin", "Blackbird", "Fieldfare"}
+    assert "Fieldfare" not in evening.prompt and "Late bird" not in evening.prompt
+    assert caption.call_args.args[2] == ["Blackbird", "Robin", "Finch"]
+    assert client.generate.call_count == 2
+
+
+def test_capture_keeps_supplied_window_without_borrowing_daylight_evidence(tmp_path):
+    store, artist = _artist(tmp_path, None)
+    source = datetime(2026, 12, 11, 20)
+    for minute in (17, 18, 31, 32):
+        store.add_detection(Detection(source.replace(hour=7, minute=minute),
+                                      "Robin", "Robin", .95))
+    capture = [SpeciesDay("Robin", "Robin", 1, source, source, 20, .91)]
+    rec = artist.generate(source, species_days=capture)
+    assert rec.style.endswith("(fallback)")
+    assert rec.art_profile["cast"] == ["Robin"]
+    assert rec.art_profile["detection_count"] == 1
+    assert rec.art_profile["scope"] == "capture"
+    assert rec.art_profile["morning"] is None
+    assert rec.art_profile["hours"] == [0] * 24
+    assert "around sunrise" not in rec.prompt
+    assert "render" not in rec.art_profile
+
+
+def test_responsive_style_repeat_history_uses_matching_scheduled_slot(tmp_path, mocker):
+    client = mocker.Mock()
+    client.generate.return_value = _png()
+    styles = [
+        Style("dawn", "dawn print of {scene}", affinities=("dawn-heavy", "summer")),
+        Style("spare", "spare print of {scene}", affinities=("summer",)),
+    ]
+    store, artist = _artist(tmp_path, client, styles=styles, style_mode="responsive")
+    for day in (3, 4):
+        store.add_image(datetime(2026, 7, day, 10), "/tmp/x.png", "dawn", "p", ["Robin"],
+                        art_profile={"slot": "08:00"}, trigger="scheduled")
+        store.add_image(datetime(2026, 7, day, 20), "/tmp/x.png", "spare", "p", ["Robin"],
+                        art_profile={"slot": "20:00"}, trigger="scheduled")
+    store.add_detection(Detection(datetime(2026, 7, 5, 6), "Robin", "Robin", .92))
+    rec = artist.generate(datetime(2026, 7, 5, 10), trigger="scheduled", slot_time="08:00")
+    assert rec.style == "spare"
+    assert rec.art_profile["edition"] == "morning"
+    assert rec.art_profile["slot"] == "08:00"

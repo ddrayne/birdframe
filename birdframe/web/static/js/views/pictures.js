@@ -26,11 +26,16 @@ function editionCard(image, styleMap, frameEnabled = true) {
   const species = image.species?.join(', ') || 'A quiet garden';
   const style = styleMap.get(image.style.replace(' (fallback)', ''));
   const profile = image.art_profile;
+  const render = profile?.render;
+  const delivery = image.delivery;
+  const outcome = delivery?.state === 'completed' ? (delivery.simulated === false ? 'Displayed' :
+    delivery.simulated === true ? 'Simulated' : 'Completed') :
+    delivery?.state === 'posted' ? 'Accepted' : nice(delivery?.state);
   const caption = `${dateLabel(day)} · ${image.style} · ${species}`;
   return `<article class="edition-card card">
     <button type="button" class="image-button edition-image" data-lightbox="${artLightbox(image.id)}" data-alt="${attr(image.style)} birdframe artwork" data-caption="${attr(caption)}">
       ${artImg(image.id, 480, `${image.style} birdframe artwork`)}
-      ${image.on_frame ? '<span class="edition-frame-mark">On the frame</span>' : ''}
+      ${outcome || image.last_sent ? `<span class="edition-frame-mark">${esc(outcome || 'Last sent')}</span>` : ''}
     </button>
     <div class="edition-copy">
       <div class="eyebrow">${esc(style?.collection || 'Garden edition')}</div>
@@ -39,11 +44,14 @@ function editionCard(image, styleMap, frameEnabled = true) {
       ${profile ? `<p class="edition-archetype">${esc(profile.archetype)} · ${num(profile.species_count)} species</p>` : ''}
       <p class="edition-species">${esc(species)}</p>
       <div class="edition-actions">
+        <a class="text-link" href="#listening/${attr(day)}?print=${image.id}">Explore the calls →</a>
         ${frameEnabled ? `<button type="button" class="text-link" data-send-image="${image.id}">Send to frame →</button>` : ''}
         <a class="text-link" href="#pictures/reimagine?day=${attr(day)}">Reimagine →</a>
       </div>
       <details class="edition-notes">
         <summary>Inside this edition</summary>
+        ${profile?.cast?.length ? `<div><b>Chosen for the print</b><p>${esc(profile.cast.join(', '))}</p></div>` : ''}
+        ${render ? `<div><b>Painter</b><p>${esc(render.model)} · ${esc(render.quality)} · ${render.width} × ${render.height} · ${Math.round(render.elapsed_ms / 1000)}s</p></div>` : ''}
         ${image.style_reason ? `<div><b>Why this style</b><p>${esc(image.style_reason)}</p></div>` : ''}
         ${profile ? `<div><b>The day’s fingerprint</b><p>${esc(profile.summary)}</p>${tagList(profile.tags, 6)}</div>` : ''}
         <div><b>Made</b><p>${esc(new Date(image.generated_at).toLocaleString('en-GB', {dateStyle: 'medium', timeStyle: 'short'}))}</p></div>
@@ -356,8 +364,23 @@ async function renderLibrary(token) {
     const preview = event.target.closest('[data-preview-style]');
     if (preview) {
       preview.disabled = true; preview.textContent = 'Painting example…';
-      try { await api(`/api/styles/${encodeURIComponent(preview.dataset.previewStyle)}/preview`, {method: 'POST'}); toast('Example generation started. Return to the library in a moment.'); }
-      catch (error) { preview.disabled = false; toast(error.message); }
+      const path = `/api/styles/${encodeURIComponent(preview.dataset.previewStyle)}/preview`;
+      try {
+        await api(path, {method: 'POST'});
+        for (let i = 0; i < 120; i++) {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          if (!routeIsCurrent(token) || !preview.isConnected) return;
+          const job = await api(path + '-status');
+          if (job.status === 'generating') continue;
+          if (job.status === 'ready') {
+            if (routeIsCurrent(token)) await renderLibrary(token);
+            return;
+          }
+          throw new Error(job.detail || 'The example is unavailable for these settings.');
+        }
+        toast('Still waiting for the painter. Check the library later.');
+      } catch (error) { toast(error.message); }
+      finally { preview.disabled = false; preview.textContent = 'Generate example'; }
     }
     const remove = event.target.closest('[data-delete-style]');
     if (remove && confirm(`Delete the “${nice(remove.dataset.deleteStyle)}” direction?`)) {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import os
 import subprocess
 import sys
@@ -204,6 +205,7 @@ def _start_listener(runtime: Runtime, config: Config) -> None:
         overlap_seconds=config.chunk_overlap_seconds,
         device=config.input_device or None,
         on_chunk=runtime.on_chunk,
+        on_chunk_guarded=runtime.on_chunk_guarded,
         on_status=on_status,
         callback_timeout_seconds=config.audio_callback_timeout_seconds,
         detector_timeout_seconds=config.audio_detector_timeout_seconds,
@@ -353,7 +355,11 @@ def _start_scheduler(runtime: Runtime, site=None) -> None:
             except Exception:
                 log.exception("Scheduler tick failed")
             if site is not None:
-                site.maybe_publish()
+                try:
+                    site.maybe_publish()
+                except Exception as exc:
+                    # Public publishing must never stop frame posts or nightly restarts.
+                    log.warning("Public site scheduler check failed (%s)", type(exc).__name__)
             time.sleep(30)
 
     threading.Thread(target=run, name="birdframe-scheduler", daemon=True).start()
@@ -405,7 +411,8 @@ def _start_dashboard(runtime: Runtime, config: Config, site=None) -> None:
                      preview_dir=DATA_DIR / "style_previews",
                      backup_dir=DATA_DIR / "backups",
                      geo_lookup=getattr(runtime.detector, "geo_by_scientific", {}),
-                     runtime=runtime, text_client=text_client, public_site=site)
+                     runtime=runtime, text_client=text_client, public_site=site,
+                     narration_model=config.narration_model)
     app = create_app(ctx)
     # Bind to all interfaces so other devices on the home network can reach it.
     server = uvicorn.Server(uvicorn.Config(
@@ -571,6 +578,39 @@ def _backup_now() -> int:
     return 0
 
 
+def _clip_private(argv: list[str]) -> int:
+    """Manage public recording exclusions without loading the listener or keys."""
+    if argv == ["--list"]:
+        action, values = "list", []
+    elif len(argv) == 2 and not argv[0].startswith("--"):
+        action, values = "withhold", argv
+    elif len(argv) == 3 and argv[0] == "--release":
+        action, values = "release", argv[1:]
+    else:
+        print("Usage: birdframe clip-private YYYY-MM-DD 'Species name' | --list | --release YYYY-MM-DD 'Species name'")
+        return 2
+    path = DATA_DIR / "birdframe.sqlite"
+    if not path.is_file():
+        print("No birdframe archive found.")
+        return 1
+    try:
+        store = Store(path)
+        if action == "list":
+            rows = store.private_clips()
+            for row in rows:
+                print(f"{row['day']}  {row['common_name']}")
+            if not rows:
+                print("No private recording exclusions.")
+        else:
+            day, name = values
+            store.set_clip_private(day, name, action == "withhold")
+            print(f"{day}  {name}: " + ("withheld from public builds" if action == "withhold" else "eligible for public builds"))
+        return 0
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        print(f"Could not update recording privacy: {exc}")
+        return 1
+
+
 _SERVICE_CMDS = {"install", "uninstall", "start", "stop", "restart", "status", "make-app", "logs"}
 
 
@@ -588,6 +628,8 @@ def _run_service(cmd: str) -> int:
 
 def main() -> None:
     argv = sys.argv[1:]
+    if argv and argv[0] == "clip-private":
+        raise SystemExit(_clip_private(argv[1:]))
     if argv and argv[0] == "set-key":
         raise SystemExit(_set_key_interactive(argv[1] if len(argv) > 1 else "openai"))
     if argv and argv[0] == "doctor":
@@ -607,6 +649,7 @@ def main() -> None:
               f"  set-key [openai|gemini|cloudflare]  store a key in {where} (default: openai)\n"
               "  doctor     check location, keys, microphone, frame and public site\n"
               "  backup     create a restore-ready database snapshot now\n"
+              "  clip-private  withhold, list or release a species-day recording\n"
               "  publish [folder]  build the public, read-only site (and deploy it if configured)\n\n"
               "Run it forever (background service):\n"
               f"  install    start at {'login' if host.IS_MAC else 'boot'} and keep running ({manager})\n"

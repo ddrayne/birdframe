@@ -9,7 +9,9 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/app.css?v=7">
+  <link rel="stylesheet" href="/static/app.css?v=9">
+  <link rel="stylesheet" href="/static/listening.css?v=9">
+  <link rel="stylesheet" href="/static/atlas.css?v=9">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -39,7 +41,7 @@
 
       <div class="header-tools">
         <span class="listen-status" id="listenStatus" aria-live="polite">
-          <i></i><span>Listening</span>
+          <i></i><span>Checking…</span>
         </span>
         <a class="icon-link" href="#settings" data-nav="settings" aria-label="Settings" title="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Zm7.4-2.2c.04-.35.06-.7.06-1.05s-.02-.7-.07-1.05l2.05-1.6-2-3.46-2.54 1.02a8.3 8.3 0 0 0-1.82-1.05L14.7 3.15h-4l-.4 2.71a8.4 8.4 0 0 0-1.82 1.05L5.95 5.89l-2 3.46L6 10.95c-.05.35-.07.7-.07 1.05s.02.7.07 1.05l-2.05 1.6 2 3.46 2.53-1.02c.56.43 1.17.78 1.82 1.05l.4 2.71h4l.39-2.71a8.3 8.3 0 0 0 1.82-1.05l2.54 1.02 2-3.46-2.05-1.6Z"/></svg>
@@ -83,7 +85,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="/static/js/app.js?v=7"></script>
+  <script type="module" src="/static/js/app.js?v=9"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
 </html>

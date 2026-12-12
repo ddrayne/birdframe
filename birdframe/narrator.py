@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import logging
 
+from birdframe.config import DEFAULT_NARRATION_MODEL
+
 log = logging.getLogger("birdframe")
 
 SYSTEM = (
@@ -26,21 +28,22 @@ def _fallback(species: list[str], weather: str, season: str, tod: str) -> str:
 
 
 def narrate(species: list[str], weather: str, season: str, tod: str,
-            dawn_bird: str | None = None, client=None, model: str = "gpt-4.1-mini") -> str:
+            dawn_bird: str | None = None, client=None, model: str = DEFAULT_NARRATION_MODEL) -> str:
     if client is None:
         return _fallback(species, weather, season, tod)
     facts = (f"Weather: {weather}. Season: {season}. Time: {tod}. "
              f"Birds heard (most first): {', '.join(species) if species else 'none'}. "
-             + (f"First to sing at dawn: {dawn_bird}." if dawn_bird else ""))
+             + (f"First sustained morning activity: {dawn_bird}." if dawn_bird
+                else "No supported dawn opener. Do not name one."))
     try:
-        # max_completion_tokens: newer chat models reject the older max_tokens.
+        options = {"reasoning_effort": "none"} if model.startswith(("gpt-5", "gpt-6")) else {}
         resp = client.chat.completions.create(
-            model=model, temperature=0.8, max_completion_tokens=60,
+            model=model, max_completion_tokens=100, **options,
             messages=[{"role": "system", "content": SYSTEM},
                       {"role": "user", "content": facts}],
         )
         text = resp.choices[0].message.content.strip().strip('"')
         return text or _fallback(species, weather, season, tod)
     except Exception as exc:  # never let narration break anything
-        log.warning("Narration failed (%s) — using template", exc)
+        log.warning("Narration failed (%s) — using template", type(exc).__name__)
         return _fallback(species, weather, season, tod)

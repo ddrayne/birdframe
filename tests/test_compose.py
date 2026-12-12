@@ -28,6 +28,16 @@ def test_fallback_poster_is_exact_frame_size():
     assert img.size == (1200, 1600)
 
 
+def test_featured_poster_leaves_the_lead_a_distinct_place():
+    date = datetime(2026, 7, 5)
+    primary = Image.open(io.BytesIO(fallback_poster(
+        date, ["European Robin", "Common Blackbird"], feature_lead=True)))
+    swapped = Image.open(io.BytesIO(fallback_poster(
+        date, ["Common Blackbird", "European Robin"], feature_lead=True)))
+    assert primary.size == (1200, 1600)
+    assert primary.crop((0, 530, 1200, 700)).tobytes() != swapped.crop((0, 530, 1200, 700)).tobytes()
+
+
 def test_compose_handles_empty_species():
     art = _png_bytes(1024, 1536)
     out = compose_final(art, date=datetime(2026, 7, 5), species=[])

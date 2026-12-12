@@ -1,4 +1,4 @@
-from birdframe.coreaudio import _fourcc, ensure_input_unmuted
+from birdframe.coreaudio import _fourcc, ensure_input_unmuted, input_mute_state
 
 
 class FakeCoreAudio:
@@ -33,7 +33,18 @@ def test_already_unmuted_or_missing_device_is_a_noop():
     assert sdk.writes == []
 
 
-def test_empty_name_uses_default_input():
+def test_default_input_is_reported_but_never_unmuted():
     sdk = FakeCoreAudio(muted=True)
-    assert ensure_input_unmuted(None, sdk) is True
-    assert sdk.writes == [(8, False)]
+    for name in (None, "", "   "):
+        assert input_mute_state(name, sdk) is True
+        assert ensure_input_unmuted(name, sdk) is False
+    assert sdk.writes == []
+
+
+def test_duplicate_names_are_not_repaired():
+    class Duplicate(FakeCoreAudio):
+        def name(self, device): return "USB Microphone"
+    sdk = Duplicate()
+    assert ensure_input_unmuted("USB Microphone", sdk) is False
+    assert input_mute_state("USB Microphone", sdk) is None
+    assert sdk.writes == []

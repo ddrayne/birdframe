@@ -538,8 +538,7 @@ def _trends(complete: list[DayProfile], reliable: dict[str, _Bird],
             continue
         item = {
             "common_name": name, "scientific_name": bird.scientific_name,
-            "recent_rate": round(rate_now, 1), "earlier_rate": round(rate_before, 1),
-            "ratio": round(ratio, 2),
+            "recent_rate": rate_now, "earlier_rate": rate_before, "ratio": ratio,
             "recent_presence": round(sum(name in p.species for p in recent) / len(recent), 2),
             "earlier_presence": round(sum(name in p.species for p in earlier) / len(earlier), 2),
             "weekly": [round(n / w["days"], 1) if w["days"] else None
@@ -553,10 +552,18 @@ def _trends(complete: list[DayProfile], reliable: dict[str, _Bird],
         loud = max(item["recent_rate"], item["earlier_rate"])
         return abs(math.log(item["ratio"])) * math.log1p(loud)
 
-    rising.sort(key=salience, reverse=True)
-    falling.sort(key=salience, reverse=True)
+    # Rank before rounding: a sharp decline can otherwise give log(0).
+    def ranked(items):
+        top = sorted(items, key=salience, reverse=True)[:5]
+        for item in top:
+            for key, digits in (("recent_rate", 1), ("earlier_rate", 1), ("ratio", 2)):
+                value = item[key]
+                # Preserve small, nonzero values (e.g. one match in 21 days).
+                item[key] = round(value, digits) or float(f"{value:.2g}")
+        return top
+
     return {"recent_days": RECENT_DAYS, "since": recent[0].day,
-            "rising": rising[:5], "falling": falling[:5]}
+            "rising": ranked(rising), "falling": ranked(falling)}
 
 
 def _bird_item(bird: _Bird, **extra) -> dict:

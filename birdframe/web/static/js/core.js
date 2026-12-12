@@ -200,12 +200,15 @@ export async function sendImageToFrame(id, button) {
   button.textContent = 'Sending…';
   try {
     await api(`/api/post/${id}`, {method: 'POST'});
+    const deadline = Date.now() + 240000;
     const poll = setInterval(async () => {
       const status = await api('/api/post/status').catch(() => null);
-      if (!status || status.state === 'running') return;
+      if (Date.now() < deadline && (!status || (status.state === 'running' && String(status.image_id) === String(id)))) return;
       clearInterval(poll);
       button.disabled = false; button.textContent = original;
-      if (status.publish === 'posted') toast('Picture accepted by the frame. The e-ink refresh takes about 30 seconds.');
+      if (!status || String(status.image_id) !== String(id) || status.state === 'running') toast('Could not confirm this picture. Check the frame before resending.');
+      else if (status.publish === 'posted') toast('Picture accepted by the frame. The e-ink refresh takes about 30 seconds.');
+      else if (['failed', 'skipped', 'superseded'].includes(status.publish)) toast(`The frame job was ${status.publish}. Your picture is archived.`);
       else if (status.publish === 'held') toast('The shared frame is currently held by someone else.');
       else if (status.publish === 'disabled') toast('No frame is set up. Add its address under Settings, Frame.');
       else toast(`The frame could not be reached${status.detail ? `: ${status.detail}` : '.'}`);
@@ -229,7 +232,7 @@ export function openLightbox(src, caption, imageAlt = '') {
   const eink = document.querySelector('#lightboxEink');
   eink.hidden = !archived;
   eink.setAttribute('aria-pressed', 'false');
-  eink.textContent = 'On the frame';
+  eink.textContent = 'E-ink preview';
   if (archived) Object.assign(eink.dataset, {imageId: archived[1], original: src});
   box.hidden = false;
   document.body.style.overflow = 'hidden';
@@ -239,9 +242,9 @@ function toggleEinkView(button) {
   const img = document.querySelector('#lightboxImage');
   const printed = button.getAttribute('aria-pressed') !== 'true';
   button.setAttribute('aria-pressed', String(printed));
-  button.textContent = printed ? 'Printing preview…' : 'On the frame';
+  button.textContent = printed ? 'Printing preview…' : 'E-ink preview';
   img.onload = () => {
-    button.textContent = printed ? 'Original colours' : 'On the frame';
+    button.textContent = printed ? 'Original colours' : 'E-ink preview';
     img.onload = null;
   };
   img.src = printed ? `/api/image/${button.dataset.imageId}/eink` : button.dataset.original;

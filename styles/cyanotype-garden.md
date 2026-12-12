@@ -19,7 +19,7 @@ Prussian blue, cyan wash, paper white
 clear, summer, sparse, dominant-species, all-day, wind
 
 ## Prompt
-An experimental yet materially believable botanical cyanotype depicting {scene}. Deep Prussian-blue sensitised paper, luminous white and pale-blue contact impressions of Edinburgh leaves and feathers, a few carefully masked and recognisable bird forms with precise diagnostic markings translated into tonal blue. Let active hours appear as subtle exposure bands and quiet hours as open paper. Portrait sheet with deckled edges.
+An experimental yet materially believable botanical cyanotype depicting {scene}. Use deep Prussian-blue sensitised paper, pale contact impressions of garden leaves, and carefully masked bird forms with precise diagnostic markings translated into tonal blue. Balance broad blue shapes with open paper. Portrait sheet with deckled edges.
 
 ## Avoid
 full-colour objects, glossy digital neon, x-ray anatomy, unreadable bird silhouettes, typography, watermarks

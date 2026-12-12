@@ -19,7 +19,9 @@ def test_uses_client_when_present(mocker):
     s = narrate(["Common Blackbird"], "drizzle", "summer", "dusk", client=client)
     assert s == "The blackbird held the drizzled garden until dusk."
     kwargs = client.chat.completions.create.call_args.kwargs
-    assert kwargs["model"] == "gpt-4.1-mini"
+    assert kwargs["model"] == "gpt-5.6-luna"
+    assert kwargs["reasoning_effort"] == "none"
+    assert "temperature" not in kwargs
 
 
 def test_client_error_falls_back(mocker):

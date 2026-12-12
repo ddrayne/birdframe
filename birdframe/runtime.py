@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import logging
+import math
+import os
+import tempfile
+from contextlib import nullcontext
 import threading
 from dataclasses import replace
 from datetime import datetime
@@ -9,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 from birdframe.styles import slugify
+from birdframe.delivery import record_delivery
 
 log = logging.getLogger("birdframe")
 
@@ -34,7 +39,8 @@ class Runtime:
         # must not be revisited later.
         handled = []
         if store:
-            handled = [store.last_posted_at(), store.last_automatic_image_at()]
+            handled = [store.last_posted_at(), store.last_automatic_image_at(),
+                       store.last_scheduled_slot_at()]
         self.last_post: datetime | None = max(
             (when for when in handled if when is not None), default=None)
         self.last_detection_at: datetime | None = None
@@ -80,27 +86,35 @@ class Runtime:
         return now.hour == hour and up_hours >= 3
 
     def on_chunk(self, audio, when: datetime) -> None:
+        self.on_chunk_guarded(audio, when, lambda: nullcontext(True))
+
+    def on_chunk_guarded(self, audio, when: datetime, commit_guard) -> None:
         from birdframe.acoustics import measure_detection
-        self.roll_day(when)
         dets = self.detector.predict_chunk(audio, self.detector.sample_rate, when)
-        with self._lock:
-            for raw_det in dets:
-                metrics = measure_detection(
-                    audio, self.detector.sample_rate,
-                    raw_det.segment_start_s, raw_det.segment_end_s)
-                det = replace(raw_det, **vars(metrics)) if metrics else raw_det
-                first_ever = self.store.first_ever(det.common_name)
-                self.store.add_detection(det)
-                self.last_detection_at = det.timestamp
-                self._save_clip(audio, det, det.timestamp)
-                if det.common_name not in self._seen_today:
-                    self._seen_today.add(det.common_name)
-                    self.new_species_today = True
-                    if first_ever and self.on_first_ever:
-                        try:
-                            self.on_first_ever(det.common_name)
-                        except Exception:
-                            pass
+        with commit_guard() as valid:
+            if not valid:
+                return
+            self.roll_day(when)
+            if len(audio):
+                self.store.record_listening(when, len(audio) / self.detector.sample_rate)
+            with self._lock:
+                for raw_det in dets:
+                    metrics = measure_detection(
+                        audio, self.detector.sample_rate,
+                        raw_det.segment_start_s, raw_det.segment_end_s)
+                    det = replace(raw_det, **vars(metrics)) if metrics else raw_det
+                    first_ever = self.store.first_ever(det.common_name)
+                    self.store.add_detection(det)
+                    self.last_detection_at = det.timestamp
+                    self._save_clip(audio, det, det.timestamp)
+                    if det.common_name not in self._seen_today:
+                        self._seen_today.add(det.common_name)
+                        self.new_species_today = True
+                        if first_ever and self.on_first_ever:
+                            try:
+                                self.on_first_ever(det.common_name)
+                            except Exception:
+                                pass
 
     def _save_clip(self, audio, det, when: datetime) -> None:
         """Keep the best-sounding clip per species per day, so you can listen back."""
@@ -113,10 +127,24 @@ class Runtime:
         try:
             import soundfile as sf
             day_dir = self.clips_dir / day
-            day_dir.mkdir(parents=True, exist_ok=True)
+            day_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             path = day_dir / f"{slugify(det.common_name)}.ogg"
-            sf.write(str(path), audio, self.detector.sample_rate,
-                     format="OGG", subtype="VORBIS")
+            rate = self.detector.sample_rate
+            start, end = det.segment_start_s, det.segment_end_s
+            samples = audio
+            if (start is not None and end is not None and math.isfinite(start)
+                    and math.isfinite(end) and 0 <= start < end <= len(audio) / rate):
+                left = max(0, math.floor((start - 1) * rate))
+                right = min(len(audio), math.ceil((end + 1) * rate))
+                samples = audio[left:right]
+            fd, temporary = tempfile.mkstemp(prefix=".clip-", suffix=".ogg", dir=day_dir)
+            try:
+                with os.fdopen(fd, "wb") as file:
+                    sf.write(file, samples, rate, format="OGG", subtype="VORBIS")
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
             self.store.upsert_clip(day, det.common_name, det.scientific_name,
                                    det.confidence, str(path), when)
         except Exception as exc:  # never let clip-saving break detection
@@ -154,33 +182,48 @@ class Runtime:
         """An automatic post (schedule slot or live edition), with the guards a
         manual 'Post now' deliberately skips: never repost an unchanged picture,
         and never replace a real painting with a fallback poster."""
+        if trigger == "daily":
+            if not slot:
+                raise ValueError("Daily posts require a schedule slot")
+            if not self.store.reserve_scheduled_slot(when, slot[0]):
+                self.last_post = when
+                return "already handled"
+            try:
+                result = self._scheduled_post_once(when, trigger, slot)
+            except Exception:
+                self.store.finish_scheduled_slot(when, slot[0], "error")
+                raise
+            self.store.finish_scheduled_slot(when, slot[0], result)
+            return result
+        return self._scheduled_post_once(when, trigger, slot)
+
+    def _scheduled_post_once(self, when: datetime, trigger: str,
+                             slot: tuple[str, str] | None) -> str:
         # Handled up front: a skipped or failed slot must not re-fire every tick.
         self.last_post = when
         label = slot[1] if slot else ""
         rec = self.artist.generate(
             when, trigger="scheduled" if trigger == "daily" else "live",
-            slot_label=label)
+            slot_label=label, slot_time=slot[0] if slot else "")
         if rec is None:
             return "nothing to post"          # no reliable birds yet
         edition = label or (slot[0] if slot else "live")
         if rec.posted_at is not None:
             # The artist reused the picture already on the frame — same birds.
             self.notify("Nothing new to post",
-                        f"The {edition} edition was skipped — same birds as the "
-                        "picture already on the frame.")
+                        f"The {edition} picture was already sent.")
             return "unchanged"
         if "(fallback)" in rec.style and self.store.real_posted_on_day(
                 when.strftime("%Y-%m-%d")):
             # Budget spent or the painter failed; a poster never covers a painting.
-            self.notify("Kept today's painting on the frame",
+            self.notify("Kept today's painting",
                         f"The {edition} edition would have been a text poster, "
                         "so it was skipped.")
             return "kept painting"
         with open(rec.path, "rb") as fh:
             result = self.publisher.publish(fh.read())
-        if result.status == "posted":
-            self.store.mark_posted(rec.id, when)
-        elif result.status == "unreachable":
+        record_delivery(self.store, self.publisher, rec.id, when, result)
+        if result.status == "unreachable":
             self.notify("Couldn't reach the frame",
                         "The picture is saved in the archive. The frame was left alone.")
         self.new_species_today = False
@@ -215,9 +258,8 @@ class Runtime:
         with open(rec.path, "rb") as fh:
             # An explicit user post (force_paid) also overrides any frame hold.
             result = self.publisher.publish(fh.read(), force=force_paid)
-        if result.status == "posted":
-            self.store.mark_posted(rec.id, when)
-        elif result.status == "unreachable":
+        record_delivery(self.store, self.publisher, rec.id, when, result)
+        if result.status == "unreachable":
             self.notify("Couldn't reach the frame",
                         "Today's picture is saved in the archive. The frame was left alone.")
         self.last_post = when

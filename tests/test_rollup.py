@@ -2,8 +2,9 @@ from datetime import datetime
 
 from birdframe.store import SpeciesDay
 from birdframe.rollup import (
-    build_art_profile, build_scene, season_for, build_prompt, profile_to_dict,
+    build_art_profile, build_scene, season_for, build_prompt, chorus_bounds, profile_to_dict,
 )
+from birdframe.seasons import Sun, fold_day
 from birdframe.styles import Style
 
 
@@ -18,7 +19,7 @@ def test_season_for_northern_hemisphere():
     assert season_for(datetime(2026, 10, 20)) == "autumn"
 
 
-def test_build_scene_mentions_top_species_and_dawn_and_weather():
+def test_build_scene_mentions_selected_species_and_weather_without_inferred_dawn():
     species = [_sd("European Robin", 47, 5, 20), _sd("Common Blackbird", 12, 4, 21)]
     scene = build_scene(species, first_ever={"European Robin"},
                         weather="light rain", when=datetime(2026, 7, 5, 21))
@@ -27,6 +28,8 @@ def test_build_scene_mentions_top_species_and_dawn_and_weather():
     assert "light rain" in scene
     assert "summer" in scene
     assert scene.index("European Robin") < scene.index("Common Blackbird")
+    assert "dawn" not in scene
+    assert "sang latest" not in scene
 
 
 def test_build_scene_handles_no_birds():
@@ -54,8 +57,12 @@ def test_art_profile_turns_rhythm_into_an_explainable_fingerprint():
                _sd("Wren", 9, 6, 10), _sd("Blue Tit", 8, 7, 11)]
     hours = [0] * 24
     hours[5:9] = [8, 11, 10, 6]
-    profile = build_art_profile(
-        species, hours, {"Wren"}, "light rain", datetime(2026, 4, 12, 21))
+    when = datetime(2026, 4, 12, 21)
+    rows = [_quarter("Robin", 20, 4), _quarter("Robin", 21, 4),
+            _quarter("Blackbird", 25, 11), _quarter("Wren", 28, 10),
+            _quarter("Blue Tit", 32, 6)]
+    light = fold_day("2026-04-12", rows, Sun(330, 360, 1170, 1200))
+    profile = build_art_profile(species, hours, {"Wren"}, "light rain", when, light)
     assert profile.archetype == "Dawn chorus"
     assert {"spring", "rain", "dawn-heavy", "first-arrival", "even-chorus"} <= set(profile.tags)
     assert profile.detection_count == 39
@@ -64,7 +71,26 @@ def test_art_profile_turns_rhythm_into_an_explainable_fingerprint():
     scene = build_scene(species, {"Wren"}, "light rain",
                         datetime(2026, 4, 12, 21), profile)
     assert "visual rhythm" in scene
-    assert "never into a literal number" in scene
+    assert "the named birds only" in scene
+
+
+def _quarter(name, slot, count):
+    ts = f"2026-04-12T{slot // 4:02d}:{(slot % 4) * 15:02d}:00"
+    return {"common_name": name, "scientific_name": name.lower(), "quarter": slot,
+            "n": count, "best": .93, "first": ts, "last": ts}
+
+
+def test_chorus_bounds_use_sustained_solar_windows_and_ignore_night_activity():
+    light = fold_day("2026-04-12", [
+        _quarter("Early straggler", 12, 1),
+        _quarter("Night voice", 6, 25), _quarter("Night voice", 18, 4),
+        _quarter("Night voice", 19, 4),
+        _quarter("Robin", 20, 4), _quarter("Robin", 21, 4),
+        _quarter("Blackbird", 75, 4), _quarter("Blackbird", 76, 4),
+        _quarter("Late straggler", 80, 1),
+    ], Sun(330, 360, 1170, 1200))
+    assert chorus_bounds(light) == (("Robin", 300), ("Blackbird", 1140))
+    assert chorus_bounds(light, {"Blackbird"}) == (None, ("Blackbird", 1140))
 
 
 def _named(name, sci, count, first_h, last_h):
@@ -84,8 +110,14 @@ def test_scene_carries_no_numbers_for_the_painter_to_letter_or_count():
     scene = build_scene(species, set(), "light rain", when, profile)
     assert not re.search(r"\d", scene)
     assert "European Robin (Erithacus rubecula)" in scene       # species pinned down
-    assert "an autumn dusk in light rain" in scene
-    assert "a dawn chorus" in scene
+    assert "an autumn evening in light rain" in scene
+    assert "dawn" not in scene
+
+
+def test_assembled_prompt_filters_digits_from_legacy_templates_and_dynamic_inputs():
+    prompt = build_prompt(Style("plain", "A 24-hour picture of {scene}.", "3D texture"),
+                          "a robin by plot ٥")
+    assert all(not char.isdigit() for char in prompt)
 
 
 def test_scene_weather_reads_naturally_for_sky_and_precipitation():

@@ -3,15 +3,15 @@ import {api, app, esc, attr, ago, formBody, pageHeader, routeIsCurrent, toast, s
 const ENUMS = {
   post_mode: ['daily', 'live', 'manual'],
   style_mode: ['responsive', 'rotate', 'pinned'],
-  // xhigh and max exist only on the gpt-image-2.5 models; others fall back to high.
+  // Effective tier or resolution depends on the selected model.
   image_quality: ['low', 'medium', 'high', 'xhigh', 'max'],
   image_provider: ['openai', 'gemini'],
 };
 
 // Free text (new models appear often) with the current ones one tap away.
 const SUGGESTIONS = {
-  openai_model: ['gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-1.5'],
-  gemini_model: ['gemini-3-pro-image', 'gemini-3.1-flash-image'],
+  openai_model: ['gpt-image-2.5-sunburst', 'gpt-image-2.5-flare'],
+  gemini_model: ['gemini-nano-banana-3', 'gemini-3-pro-image', 'gemini-3.1-flash-image'],
 };
 
 const TIME_FIELDS = new Set(['live_window_start', 'live_window_end']);
@@ -118,9 +118,26 @@ function wireScheduleEditor() {
   sync();
 }
 
+function modelNote(value) {
+  if (/^gpt-image-1(?:[.-]|$)/.test(value)) {
+    return 'This model has retired. Choose a replacement before the next render.';
+  }
+  if (/^gpt-image-2(?:-|$)/.test(value)) {
+    return 'This model is scheduled to retire on 10 February 2027. Choose a replacement.';
+  }
+  return 'Applies live';
+}
+
 function settingField(field) {
   const label = field.key.replaceAll('_', ' ');
-  const note = field.restart ? 'Applies after restart' : 'Applies live';
+  let note = field.restart ? 'Applies after restart' : 'Applies live';
+  if (field.key === 'image_quality') {
+    note += '. Sunburst and Flare support xhigh and max. Gemini requests 2K at high and above, 1K otherwise.';
+  }
+  if (field.key === 'openai_model') note = modelNote(field.value);
+  if (field.key === 'max_paid_images_per_day') {
+    note = 'Scheduled posts can use one paid render per slot even if this limit is lower. Explicit manual requests and style examples are separate.';
+  }
   let control;
   if (ENUMS[field.key]) {
     // Keep an unexpected saved value visible; otherwise the browser would quietly
@@ -150,9 +167,9 @@ function publicSiteCard(site) {
   const when = stamp => esc(stamp.replace('T', ' ').slice(0, 16));
   const built = site.built_at ? `Last built ${when(site.built_at)} · ${site.paintings ?? 0} paintings, ${site.species ?? 0} birds` : 'Not built yet';
   const sent = site.host ? (site.deployed_at ? ` · sent to ${esc(site.host)} ${when(site.deployed_at)}` : ` · not yet sent to ${esc(site.host)}`) : '';
-  const cadence = site.host
-    ? `Rebuilt after each new painting and hourly otherwise; sent to ${esc(site.host)} with each new painting, and every few hours when the birds have changed.`
-    : 'Rebuilt after each new painting and hourly otherwise.';
+  const cadence = `Rebuilds every ${esc(site.refresh_minutes)} min and after each painting. ` +
+    (site.host ? `Uploads every ${esc(site.upload_minutes)} min and after a new painting. ` : '') +
+    (site.audio_enabled ? 'Eligible recordings may include background sound.' : 'Public recordings are off.');
   return `<section class="card card-pad" style="margin-top:18px"><div class="section-head" style="margin-top:0"><div><div class="eyebrow">Public site</div>
       <h2>The journal, shared read-only</h2><p>${cadence}</p></div></div>
     <div class="button-row"><button type="button" class="btn secondary" id="publishSite">Publish now</button>
@@ -183,7 +200,8 @@ export async function renderSettings(token) {
         ${healthItem(!audio.restart_required, 'Audio watchdog', `${audio.stream_restarts || 0} reconnects · ${audio.automatic_unmutes || 0} mute repairs · ${signalLabel}`)}
         ${healthItem(!audio.restart_required, 'Detector flow', audio.last_audio_chunk_ago_s == null ? 'waiting for first chunk' : `last audio chunk ${ago(audio.last_audio_chunk_ago_s)}`)}
         ${healthItem(true, 'Last detection', ago(health.last_detection_ago_s))}
-        ${healthItem(health.openai_key_set, 'Image artist', health.openai_key_set ? `${health.image_model || 'paint model'} ready` : 'fallback poster mode')}
+        ${healthItem(health.openai_key_set, 'Image artist', health.openai_key_set ? `${health.image_model || 'paint model'} configured` : 'fallback poster mode')}
+        ${health.last_render ? healthItem(health.last_render.state === 'received', 'Last image request', `${health.last_render.model} · ${health.last_render.state} · ${health.last_render.started.replace('T',' ')}`) : ''}
         ${healthItem(true, 'Local archive', `${archiveMb} MB`)}
         ${healthItem(health.backup_count > 0, 'Database backups', health.backup_count ? health.backup_count + ' snapshots · ' + backupMb + ' MB' : 'first snapshot pending')}
       </div>
@@ -213,6 +231,9 @@ export async function renderSettings(token) {
   </article>`;
 
   wireScheduleEditor();
+  document.querySelector('#setting-openai_model')?.addEventListener('input', event => {
+    event.target.closest('.field').querySelector('small').textContent = modelNote(event.target.value.trim());
+  });
   document.querySelector('#settingsForm').addEventListener('submit', async event => {
     event.preventDefault();
     const body = {};

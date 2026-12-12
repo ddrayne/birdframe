@@ -25,4 +25,4 @@ colour, elegant symmetry, portrait orientation. The birds are the clear
 subjects, rendered accurately and recognisably true to their real plumage.
 
 ## Avoid
-photorealism, soft gradients, 3D rendering, drop shadows, text, watermarks
+photorealism, soft gradients, glossy computer rendering, drop shadows, text, watermarks

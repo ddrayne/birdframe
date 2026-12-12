@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Callable
 
@@ -23,6 +24,11 @@ import numpy as np
 def _ensure_input_unmuted(device: str | None) -> bool:
     from birdframe.coreaudio import ensure_input_unmuted
     return ensure_input_unmuted(device)
+
+
+def _input_mute_state(device: str | None) -> bool | None:
+    from birdframe.coreaudio import input_mute_state
+    return input_mute_state(device)
 
 
 def _probe_input(device: str | None) -> bool:
@@ -164,15 +170,18 @@ class AudioListener:
                  process_restart_failures: int = 2,
                  flat_chunks: int = 3,
                  flat_dynamic_dbfs: float = -90.0,
-                 ensure_unmuted: Callable[[str | None], bool] = _ensure_input_unmuted,
+                 ensure_unmuted: Callable[[str | None], bool] | None = None,
+                 input_muted: Callable[[str | None], bool | None] = _input_mute_state,
                  allow_cold_restart: Callable[[], bool] = lambda: False,
                  on_stuck: Callable[[str], None] = lambda reason: None,
                  fast_open_failure_seconds: float = 10.0,
-                 probe_input: Callable[[str | None], bool] = _probe_input):
+                 probe_input: Callable[[str | None], bool] = _probe_input,
+                 on_chunk_guarded: Callable | None = None):
         self.sample_rate = sample_rate
         self.chunk_seconds = float(chunk_seconds)
         self.device = device or None
         self.on_chunk = on_chunk
+        self.on_chunk_guarded = on_chunk_guarded
         self.on_status = on_status
         self.now = now
         self.monotonic = monotonic
@@ -180,6 +189,8 @@ class AudioListener:
         self.detector_timeout_seconds = float(detector_timeout_seconds)
         self.process_restart_failures = max(1, int(process_restart_failures))
         self.ensure_unmuted = ensure_unmuted
+        self.input_muted = input_muted
+        self._input_is_muted: bool | None = None
         # A process that has never heard audio only asks for a clean restart
         # when this budget allows it (the app limits it across restarts), so a
         # permanently broken mic cannot become a restart loop.
@@ -195,11 +206,13 @@ class AudioListener:
         self._block_q: queue.Queue = queue.Queue(maxsize=4096)
         self._chunk_q: queue.Queue = queue.Queue(maxsize=4)
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._paused = threading.Event()
         self._restart_stream = threading.Event()
         self._capture_thread: threading.Thread | None = None
         self._detector_thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._session_lock = threading.Lock()
         self._state = "starting"
         self._detail = "waiting for the first audio chunk"
         self._stream_started_at: float | None = None
@@ -222,6 +235,9 @@ class AudioListener:
         self._automatic_unmutes = 0
         self._open_started_at: float | None = None
         self._stuck_reported = False
+        self._generation = 0
+        self._stream_open = False
+        self._stream_opening = False
 
     def start(self) -> None:
         self._detector_thread = threading.Thread(
@@ -232,20 +248,33 @@ class AudioListener:
         self._capture_thread.start()
 
     def pause(self) -> None:
-        self._paused.set()
-        self._set_state("paused", "listening is paused by the user")
+        with self._session_lock:
+            with self._lock:
+                self._generation += 1
+                self._paused.set()
+                self._state = "pausing" if self._stream_open or self._stream_opening else "paused"
+                self._detail = "closing the microphone" if self._stream_open or self._stream_opening else "listening is paused by the user"
+        self._drain(self._block_q)
+        self._drain(self._chunk_q)
+        self._restart_stream.set()
+        self._wake.set()
 
     def resume(self) -> None:
-        self._paused.clear()
-        self._set_state("starting", "waiting for fresh audio after resume")
+        with self._lock:
+            self._paused.clear()
+            self._state = "starting"
+            self._detail = "waiting for fresh audio after resume"
+        self._wake.set()
 
     @property
     def paused(self) -> bool:
         return self._paused.is_set()
 
     def stop(self) -> None:
-        self._stop.set()
+        with self._session_lock:
+            self._stop.set()
         self._restart_stream.set()
+        self._wake.set()
 
     def join(self, timeout: float | None = None) -> None:
         """Wait for capture to close the audio stream after stop()."""
@@ -255,6 +284,8 @@ class AudioListener:
 
     def _set_state(self, state: str, detail: str = "") -> None:
         with self._lock:
+            if self._paused.is_set() and state not in ("paused", "pausing"):
+                return
             self._state = state
             self._detail = detail
 
@@ -274,38 +305,65 @@ class AudioListener:
         import sounddevice as sd
         while not self._stop.is_set():
             try:
+                if self._paused.is_set():
+                    self._stop.wait(0.05)
+                    continue
+                with self._lock:
+                    generation = self._generation
                 self._drain(self._block_q)
                 self._chunker.reset()
                 self._signal_monitor.reset()
                 self._restart_stream.clear()
                 try:
-                    if self.ensure_unmuted(self.device):
-                        with self._lock:
-                            self._automatic_unmutes += 1
-                        self.on_status("unmuted microphone input")
+                    # Repair is an explicit injected choice, and only for a
+                    # named input. Serialize it with pause to prevent repair
+                    # after pause has taken effect.
+                    with self._session_lock:
+                        if self._paused.is_set() or generation != self._generation:
+                            continue
+                        if self.device and self.device.strip() and self.ensure_unmuted:
+                            if self.ensure_unmuted(self.device):
+                                with self._lock:
+                                    self._automatic_unmutes += 1
+                                self.on_status("unmuted microphone input")
+                        muted = self.input_muted(self.device)
+                    with self._lock:
+                        self._input_is_muted = muted
+                    if muted:
+                        self.on_status("microphone input is muted")
                 except Exception as exc:
-                    # A control-query failure must never prevent capture. The
-                    # signal watchdog will still catch a muted/flat feed.
                     self.on_status(f"audio control warning: {exc}")
+                if self._paused.is_set() or generation != self._generation:
+                    continue
+                with self._lock:
+                    if self._paused.is_set() or generation != self._generation:
+                        continue
+                    self._stream_opening = True
                 self._open_started_at = self.monotonic()
                 with sd.InputStream(samplerate=self.sample_rate, channels=1,
                                     dtype="float32", device=self.device,
-                                    callback=self._sd_callback):
+                                    callback=lambda *args: self._sd_callback(*args, generation=generation)):
                     self._open_started_at = None
                     with self._lock:
+                        self._stream_opening = False
+                        self._stream_open = True
                         self._stream_started_at = self.monotonic()
                         self._last_callback_at = None
                         self._restart_reason = None
                         self._open_failures = 0
-                    self._set_state("starting", "audio stream opened; checking signal")
-                    self.on_status("listening")
+                    if not self._paused.is_set() and generation == self._generation:
+                        self._set_state("starting", "audio stream opened; checking signal")
+                        if not self._input_is_muted:
+                            self.on_status("listening")
                     while not self._stop.is_set():
+                        if self._paused.is_set() or generation != self._generation:
+                            break
                         if self._restart_stream.is_set():
                             with self._lock:
                                 reason = self._restart_reason or "audio stream requested recovery"
                             raise _RestartStream(reason)
                         try:
-                            block = self._block_q.get(timeout=0.5)
+                            block_generation, block = self._block_q.get(timeout=0.1)
                         except queue.Empty:
                             with self._lock:
                                 last = self._last_callback_at
@@ -315,24 +373,50 @@ class AudioListener:
                                 raise _RestartStream(
                                     f"no audio callback for {int(age)} seconds")
                             continue
-                        if self._paused.is_set():
+                        if self._paused.is_set() or generation != self._generation or block_generation != generation:
                             continue
                         for chunk in self._chunker.push(block):
+                            if self._paused.is_set() or generation != self._generation:
+                                break
+                            try:
+                                muted = self.input_muted(self.device)
+                                with self._lock:
+                                    was_muted = self._input_is_muted
+                                    self._input_is_muted = muted
+                                if was_muted is True and muted is False:
+                                    self._signal_monitor.reset()
+                                    self.on_status("listening")
+                                elif was_muted is not True and muted is True:
+                                    self.on_status("microphone input is muted")
+                            except Exception:
+                                muted = self._input_is_muted
                             reading, problem = self._signal_monitor.observe(chunk)
                             with self._lock:
                                 self._last_reading = reading
                                 self._last_chunk_at = self.monotonic()
-                            if problem:
+                            if problem and muted is not True:
                                 raise _RestartStream(problem)
                             self._healthy_chunks += 1
                             if self._healthy_chunks >= 10:
                                 self._recovery_failures = 0
                             self._set_state("listening", "healthy changing audio")
-                            self._queue_chunk(chunk, self.now())
+                            self._queue_chunk(chunk, self.now(), generation)
             except _RestartStream as exc:
-                self._recover(str(exc))
+                if not self._paused.is_set() and generation == self._generation:
+                    self._recover(str(exc))
             except Exception as exc:  # device vanished, permission lost, etc.
-                self._recover(f"audio error: {exc}")
+                if not self._paused.is_set() and generation == self._generation:
+                    self._recover(f"audio error: {exc}")
+            finally:
+                with self._lock:
+                    self._stream_open = False
+                    self._stream_opening = False
+                    self._stream_started_at = None
+                    if self._paused.is_set():
+                        self._state = "paused"
+                        self._detail = "listening is paused by the user"
+                self._chunker.reset()
+                self._drain(self._block_q)
 
     def _open_restart_reason(self, reason: str) -> str | None:
         missing = (reason.startswith("audio error: No input device matching ")
@@ -378,38 +462,56 @@ class AudioListener:
         self._set_state("recovering", reason)
         self.on_status(f"recovering: {reason}")
         delay = min(300.0, 5.0 * (2 ** min(self._recovery_failures - 1, 6)))
-        self._stop.wait(delay)
+        if not self._stop.is_set() and not self._paused.is_set():
+            self._wake.wait(delay)
+        self._wake.clear()
 
-    def _queue_chunk(self, chunk: np.ndarray, when: datetime) -> None:
+    def _queue_chunk(self, chunk: np.ndarray, when: datetime, generation: int) -> None:
         try:
-            self._chunk_q.put_nowait((chunk, when))
+            self._chunk_q.put_nowait((chunk, when, generation))
         except queue.Full:
             try:
                 self._chunk_q.get_nowait()  # discard oldest; remain close to real time
             except queue.Empty:
                 pass
-            self._chunk_q.put_nowait((chunk, when))
+            self._chunk_q.put_nowait((chunk, when, generation))
             with self._lock:
                 self._dropped_chunks += 1
                 self._consecutive_dropped_chunks += 1
                 if self._consecutive_dropped_chunks >= 3:
                     self._fatal_reason = "BirdNET cannot keep up with live audio"
 
+    @contextmanager
+    def _commit_guard(self, generation):
+        # Serialize pause/stop with the short commit, not with model inference.
+        with self._session_lock:
+            yield not self._stop.is_set() and not self._paused.is_set() and generation == self._generation
+
     def _detect_run(self) -> None:
         while not self._stop.is_set():
             try:
-                chunk, when = self._chunk_q.get(timeout=0.5)
+                chunk, when, generation = self._chunk_q.get(timeout=0.5)
             except queue.Empty:
                 continue
             with self._lock:
+                if self._paused.is_set() or generation != self._generation:
+                    continue
                 self._processing_started_at = self.monotonic()
             try:
-                self.on_chunk(chunk, when)
+                if self.on_chunk_guarded is not None:
+                    self.on_chunk_guarded(chunk, when, lambda: self._commit_guard(generation))
+                else:
+                    self.on_chunk(chunk, when)
             except Exception as exc:
-                with self._lock:
-                    self._fatal_reason = f"BirdNET processing failed: {exc}"
-                self.on_status(f"detector error: {exc}")
-                return
+                with self._session_lock:
+                    obsolete = (self._stop.is_set() or self._paused.is_set()
+                                or generation != self._generation)
+                    if not obsolete:
+                        with self._lock:
+                            self._fatal_reason = f"BirdNET processing failed: {exc}"
+                if not obsolete:
+                    self.on_status(f"detector error: {exc}")
+                    return
             finally:
                 with self._lock:
                     self._processing_started_at = None
@@ -417,9 +519,13 @@ class AudioListener:
                     if self._chunk_q.qsize() <= 1:
                         self._consecutive_dropped_chunks = 0
 
-    def _sd_callback(self, indata, frames, time_info, status):
+    def _sd_callback(self, indata, frames, time_info, status, *, generation=None):
         now = self.monotonic()
         with self._lock:
+            if generation is None:
+                generation = self._generation
+            if self._paused.is_set() or generation != self._generation:
+                return
             self._ever_received_callback = True
             self._last_callback_at = now
             if status:
@@ -432,14 +538,14 @@ class AudioListener:
             return
         block = indata[:, 0].copy()
         try:
-            self._block_q.put_nowait(block)
+            self._block_q.put_nowait((generation, block))
         except queue.Full:
             try:
                 self._block_q.get_nowait()
             except queue.Empty:
                 pass
             try:
-                self._block_q.put_nowait(block)
+                self._block_q.put_nowait((generation, block))
             except queue.Full:
                 pass
             with self._lock:
@@ -462,18 +568,23 @@ class AudioListener:
             automatic_unmutes = self._automatic_unmutes
             dropped_blocks = self._dropped_blocks
             dropped_chunks = self._dropped_chunks
+            input_muted = self._input_is_muted
         callback_age = None if callback_at is None else max(0.0, now - callback_at)
         chunk_age = None if chunk_at is None else max(0.0, now - chunk_at)
         processing_age = None if processing_at is None else max(0.0, now - processing_at)
         restart_required = False
         restart_reason = None
-        if fatal:
+        if state in ("paused", "pausing"):
+            pass
+        elif fatal:
             state, detail = "restart required", fatal
             restart_required, restart_reason = True, fatal
         elif processing_age is not None and processing_age > self.detector_timeout_seconds:
             state = "detector stalled"
             detail = f"BirdNET has not finished a chunk for {int(processing_age)} seconds"
             restart_required, restart_reason = True, detail
+        elif input_muted is True:
+            state, detail = "muted", "microphone input is muted"
         elif state in ("starting", "listening") and stream_at is not None:
             reference = callback_at if callback_at is not None else stream_at
             if now - reference > self.callback_timeout_seconds:
@@ -491,6 +602,7 @@ class AudioListener:
             "stream_restarts": restarts,
             "consecutive_open_failures": open_failures,
             "automatic_unmutes": automatic_unmutes,
+            "input_muted": input_muted,
             "dropped_audio_blocks": dropped_blocks,
             "dropped_detector_chunks": dropped_chunks,
             "last_callback_status": callback_status,

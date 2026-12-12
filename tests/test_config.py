@@ -49,7 +49,17 @@ def test_unknown_keys_ignored_and_partial_file_merges_defaults(tmp_path):
 def test_image_provider_defaults(tmp_path):
     cfg = Config.load(tmp_path / "config.toml")
     assert cfg.image_provider == "openai"
+    assert cfg.openai_model == "gpt-image-2.5-sunburst"
+    assert cfg.narration_model == "gpt-5.6-luna"
     assert cfg.gemini_model == "gemini-3-pro-image"
+
+
+def test_explicit_painter_survives_default_change(tmp_path):
+    p = tmp_path / "config.toml"
+    for model in ("gpt-image-2", "gpt-image-2.5-sunburst", "my-custom-model"):
+        p.write_text(f'openai_model = "{model}"\n')
+        Config.load(p).save()
+        assert Config.load(p).openai_model == model
 
 
 def test_image_provider_from_toml(tmp_path):

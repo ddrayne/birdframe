@@ -26,4 +26,4 @@ plate. Portrait orientation. The birds are the clear subjects, rendered
 accurately and recognisably true to their real plumage.
 
 ## Avoid
-photorealism, soft gradients, 3D rendering, drop shadows, garish colours, lettering, labels, captions, watermarks
+photorealism, soft gradients, glossy computer rendering, drop shadows, garish colours, lettering, labels, captions, watermarks

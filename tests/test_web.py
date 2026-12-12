@@ -11,11 +11,16 @@ from birdframe.styles import save_style
 
 class FakeImageClient:
     def __init__(self):
+        import io
+        from PIL import Image
+        stream = io.BytesIO()
+        Image.new("RGB", (8, 10)).save(stream, "PNG")
+        self.png = stream.getvalue()
         self.prompts = []
 
     def generate(self, prompt):
         self.prompts.append(prompt)
-        return b"PREVIEWPNG"
+        return self.png
 
 
 class FakeArtist:
@@ -321,7 +326,44 @@ def test_preview_generates_and_serves_image(tmp_path):
     assert "woodblock" in fake_client.prompts[0].lower()   # used the style's prompt
     img = client.get("/api/styles/ukiyo-e/preview.png")
     assert img.status_code == 200
-    assert img.content == b"PREVIEWPNG"
+    assert img.content == fake_client.png
+    assert ctx.store.last_render()["trigger"] == "preview"
+    assert client.post("/api/styles/ukiyo-e/preview").json()["status"] == "started"
+    for _ in range(50):
+        if client.get("/api/styles/ukiyo-e/preview-status").json()["status"] == "ready":
+            break
+        time.sleep(0.02)
+    assert len(fake_client.prompts) == 2
+    fake_client.model = "another"
+    assert client.get("/api/styles/ukiyo-e/preview.png").status_code == 404
+    fake_client.model = ""
+    assert client.get("/api/styles/ukiyo-e/preview.png").status_code == 200
+    save_style(ctx.styles_dir, "ukiyo-e", "A new woodblock of {scene}.")
+    assert client.get("/api/styles/ukiyo-e/preview.png").status_code == 404
+
+
+def test_preview_failure_is_redacted_and_retryable(tmp_path):
+    fake = FakeImageClient()
+    generate = fake.generate
+    def fail(prompt):
+        raise RuntimeError("pretend-sensitive-provider-detail")
+    fake.generate = fail
+    _, ctx, client = _client(tmp_path, image_client=fake)
+    url = "/api/styles/ukiyo-e/preview"
+    client.post(url)
+    for _ in range(50):
+        result = client.get(url + "-status").json()
+        if result["status"] == "error":
+            break
+        time.sleep(.02)
+    assert result["status"] == "error" and "sensitive" not in str(result)
+    fake.generate = generate
+    assert client.post(url).json()["status"] == "started"
+    for _ in range(50):
+        if client.get(url + "-status").json()["status"] == "ready":
+            break
+        time.sleep(.02)
+    assert client.get(url + ".png").status_code == 200
 
 
 def test_block_species_removes_and_persists(tmp_path):
@@ -594,7 +636,7 @@ def test_post_missing_image_404(tmp_path):
     assert client.post("/api/post/999").status_code == 404
 
 
-def test_history_flags_on_frame(tmp_path):
+def test_history_flags_last_sent_without_assuming_on_frame(tmp_path):
     from datetime import datetime as _dt
     store, ctx, client = _client(tmp_path)
     a = store.add_image(_dt(2026, 7, 5, 10), "/a.png", "s", "p", ["A"])
@@ -602,8 +644,9 @@ def test_history_flags_on_frame(tmp_path):
     store.mark_posted(a, _dt(2026, 7, 5, 10, 5))
     store.mark_posted(b, _dt(2026, 7, 5, 11, 5))       # b posted more recently
     imgs = {i["id"]: i for i in client.get("/api/history").json()["images"]}
-    assert imgs[b]["on_frame"] is True
-    assert imgs[a]["on_frame"] is False
+    assert imgs[b]["last_sent"] is True
+    assert imgs[a]["last_sent"] is False
+    assert imgs[b]["on_frame"] is None
 
 
 def test_species_extra_reference_audio_and_range_map(tmp_path, mocker):
@@ -822,7 +865,11 @@ def test_public_status_names_the_host_and_its_address(tmp_path):
                   "url": "https://window.pages.dev", "deployed_at": "2026-09-25T21:05:00"}
     ctx.public_site = FakeSite()
     ctx.config.cloudflare_project = "window"
+    ctx.config.public_refresh_minutes = ctx.config.public_upload_minutes = 5
+    ctx.config.public_audio = True
     body = client.get("/api/public").json()
+    assert body["refresh_minutes"] == body["upload_minutes"] == 5
+    assert body["audio_enabled"] is True
     assert body["host"] == "Cloudflare Pages" and body["url"] == "https://window.pages.dev"
     assert body["deployed_at"] == "2026-09-25T21:05:00"
     ctx.config.public_site_url = "https://birds.example.org"

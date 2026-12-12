@@ -89,3 +89,42 @@ def test_no_frame_configured_means_no_network_and_no_error():
     assert not pub.enabled
     result = pub.publish(b"PNGBYTES")
     assert result.status == "disabled" and calls == []
+
+
+def test_receipts_distinguish_acceptance_from_terminal_failure():
+    class JsonResponse(FakeResponse):
+        def __init__(self, status, body):
+            super().__init__(status)
+            self.body = body
+        def json(self):
+            return self.body
+
+    for state in ("failed", "skipped", "superseded"):
+        pub = Publisher("http://frame", 0, 0.6,
+                        http_post=lambda *args: JsonResponse(200, {"status": state, "job_id": "j", "item_id": "i"}))
+        result = pub.publish(b"png")
+        assert result.status == state and result.state == state
+        assert (result.job_id, result.item_id) == ("j", "i")
+
+    sent = []
+    pub = Publisher("http://frame", 0, 0.6,
+                    http_post=lambda url, files, data, timeout, headers: (sent.append(data.copy()) or JsonResponse(202, {"status": "queued", "job_id": "j", "item_id": "i"})))
+    result = pub.publish(b"png")
+    assert (result.status, result.state, result.job_id, result.item_id) == ("posted", "queued", "j", "i")
+    assert sent[0]["replace_pending"] == "0"
+
+
+def test_job_receipt_checks_identity_and_is_simulator_aware():
+    class Response:
+        status_code = 200
+        def __init__(self, job_id): self.job_id = job_id
+        def json(self):
+            return {"status": "completed", "simulated": True,
+                    "item_id": "item", "job": {"id": self.job_id, "state": "completed", "item_id": "item"}}
+    calls = []
+    pub = Publisher("http://fake", 0, 0.6,
+                    http_get=lambda url, timeout: (calls.append(url) or Response("job")))
+    assert pub.get_job("job")["simulated"] is True
+    assert pub.get_job("other") is None
+    assert pub.get_job("../bad") is None
+    assert len(calls) == 2

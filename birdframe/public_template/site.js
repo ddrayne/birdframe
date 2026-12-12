@@ -71,7 +71,7 @@
     return `<a class="tile" href="#p-${p.id}">
       ${picture(p, '(min-width: 900px) 260px, (min-width: 700px) 30vw, 45vw', altFor(p))}
       <span class="date">${esc(fmt(p.day, 'short'))}</span>
-      <span class="kind">${esc(p.style)}${p.frame ? ' <span class="hung" title="Hung on the frame">●</span>' : ''}</span></a>`;
+      <span class="kind">${esc(p.style)}${p.frame ? ' <span class="hung" title="Sent to the frame">●</span>' : ''}</span></a>`;
   }
 
   const sectionHead = (title, link = '') => `<div class="section-head"><h2>${title}</h2>${link}</div>`;
@@ -354,7 +354,7 @@
     const hung = paintings.some(p => p.frame);
     return `<div class="page">
       <section class="intro"><p class="label">The collection</p><h1>Paintings</h1>
-        <p>Every painting here began as a day of listening at the window.${hung ? ' A gold dot marks those that hung on the frame.' : ''}</p></section>
+        <p>Every painting here began as a day of listening at the window.${hung ? ' A gold dot marks those sent to the frame.' : ''}</p></section>
       <section class="section">
         ${collections.length > 1 ? `<div class="chips" role="group" aria-label="Filter by collection">
           <button class="chip" type="button" data-collection="" aria-pressed="${!collection}">All</button>
@@ -380,7 +380,7 @@
         ${p.reason ? `<p class="note">${esc(p.reason)}</p>` : ''}
         ${p.character ? `<p class="character">${esc(p.character)}</p>` : ''}
         ${p.birds.length ? `<p class="label">The birds in this painting</p>${birdLine(p.birds)}` : ''}
-        ${p.frame ? '<p class="meta"><span class="hung">●</span> This one hung on the frame.</p>' : ''}
+        ${p.frame ? '<p class="meta"><span class="hung">●</span> This one was sent to the frame.</p>' : ''}
       </div>
       <details class="direction" data-art="${esc(p.id)}"><summary>Read the art direction given to the painter</summary><pre></pre></details>
       <nav class="pager" aria-label="More paintings">

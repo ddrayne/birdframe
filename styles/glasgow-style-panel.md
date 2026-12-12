@@ -22,7 +22,7 @@ dawn-heavy, dusk-heavy, night-active, sparse, spring, fog
 https://www.gla.ac.uk/hunterian/collections/permanentdisplays/themackintoshhouse/
 
 ## Prompt
-A tall Glasgow Style decorative panel circa 1900 depicting {scene}. Attenuated vertical proportions, disciplined geometric structure, pale roses and seed heads, symbolic moons and rain marks, poised accurate birds, strong black accents and restrained metallic glints. Balance severe negative space with tender organic line. Portrait orientation, hand-worked gesso and stencil surface.
+A tall decorative panel from the early Glasgow Style depicting {scene}. Attenuated vertical proportions, disciplined geometric structure, pale roses and seed heads, poised accurate birds, strong black accents and restrained metallic glints. Leave space between the birds and the organic lines. Portrait orientation, hand-worked gesso and stencil surface.
 
 ## Avoid
 generic Art Nouveau glamour, photographic depth, ornate gold frame, cute cartoon birds, text, watermarks

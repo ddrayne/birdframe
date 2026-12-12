@@ -1,6 +1,7 @@
 """Local dashboard: JSON API + a single-page UI."""
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 from dataclasses import dataclass
@@ -13,6 +14,10 @@ from urllib.parse import quote
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+
+from birdframe.config import DEFAULT_NARRATION_MODEL
+from birdframe.delivery import record_delivery
+from birdframe.web.journal import daily_voices, journal_day
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -73,7 +78,7 @@ class AppContext:
     geo_lookup: object = None       # dict {scientific_name: plausibility} for reliability
     runtime: object = None          # live daemon state (health, listening status)
     text_client: object = None      # OpenAI client for the day-narration (or None)
-    narration_model: str = "gpt-4.1-mini"
+    narration_model: str = DEFAULT_NARRATION_MODEL
     public_site: object = None      # public_site.SitePublisher when a public site is configured
 
 
@@ -103,7 +108,7 @@ def _metric(value):
 def _detection_payload(d):
     return {
         "id": d.id,
-        "timestamp": d.timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
+        "timestamp": d.occurred_at or d.timestamp.astimezone().isoformat(timespec="seconds"),
         "common_name": d.common_name,
         "scientific_name": d.scientific_name,
         "confidence": round(d.confidence, 3),
@@ -301,42 +306,43 @@ def create_app(ctx: AppContext) -> FastAPI:
     def today():
         now = ctx.now()
         day = now.strftime("%Y-%m-%d")
-        species = ctx.store.species_for_day(now, min_confidence=_conf_floor())
+        species = ctx.store.species_in_window(now.replace(hour=0, minute=0, second=0, microsecond=0),
+                                              now, min_confidence=_conf_floor())
         assessed = [_assess_species(ctx, s, day) for s in species]
         assessed.sort(key=lambda x: (_TIER_ORDER[x["tier"]], -x["count"]))
         return {"date": day, "species": assessed}
 
-    _narration_cache: dict[str, str] = {}
+    _narration_cache = {}
+    _narration_lock = threading.Lock()
 
     @app.get("/api/narration")
     def narration():
         from birdframe.narrator import narrate
-        from birdframe.reliability import GEO_DEFAULT, assess, is_reliable
         from birdframe.rollup import season_for
         now = ctx.now()
         day = now.strftime("%Y-%m-%d")
-        species = ctx.store.species_for_day(now, min_confidence=_conf_floor())
-        solid = [s for s in species
-                 if is_reliable(assess(s.best_confidence,
-                                       (ctx.geo_lookup or {}).get(s.scientific_name, GEO_DEFAULT),
-                                       s.count))]
-        names = [s.common_name for s in solid]
-        key = f"{day}:{len(names)}:{names[0] if names else ''}"  # refresh as the day grows
-        if key in _narration_cache:
-            return {"narration": _narration_cache[key], "date": day}
+        journal = daily_voices(ctx, day, now, _conf_floor(), include_clips=False)
+        names = [s["common_name"] for s in journal["species"] if s["tier"] != "tentative"]
+        if not names:
+            return {"narration": "No well-supported calls have been recorded today.", "date": day}
+        dawn = (journal["first_voice"] or {}).get("common_name")
         h = now.hour
         tod = ("early morning" if h < 8 else "morning" if h < 12 else
-               "afternoon" if h < 17 else "evening" if h < 21 else "dusk")
-        weather = "changeable"
-        try:
-            weather = ctx.artist.weather_fn(ctx.artist.latitude, ctx.artist.longitude, now)
-        except Exception:
-            pass
-        dawn = min(solid, key=lambda s: s.first_heard).common_name if solid else None
-        text = narrate(names, weather, season_for(now), tod, dawn_bird=dawn,
-                       client=ctx.text_client, model=ctx.narration_model)
-        _narration_cache[key] = text
-        return {"narration": text, "date": day}
+               "afternoon" if h < 17 else "evening" if h < 21 else "night")
+        key = (day, tod, tuple(names[:1]), frozenset(names), dawn, ctx.narration_model)
+        with _narration_lock:
+            if key not in _narration_cache:
+                weather = "changeable"
+                try:
+                    weather = ctx.artist.weather_fn(ctx.artist.latitude, ctx.artist.longitude, now)
+                except Exception:
+                    pass
+                text = narrate(names, weather, season_for(now), tod, dawn_bird=dawn,
+                               client=ctx.text_client if names else None, model=ctx.narration_model)
+                if len(_narration_cache) >= 64:
+                    _narration_cache.pop(next(iter(_narration_cache)))
+                _narration_cache[key] = text
+            return {"narration": _narration_cache[key], "date": day}
 
     @app.get("/api/clip/{day}/{common_name}")
     def clip(day: str, common_name: str):
@@ -352,18 +358,26 @@ def create_app(ctx: AppContext) -> FastAPI:
         now = ctx.now()
         floor = _conf_floor()
         window_min = getattr(ctx.config, "capture_window_minutes", 60)
-        recent = ctx.store.recent_detections(limit=40, min_confidence=floor)
-        window = ctx.store.species_in_window(now - timedelta(minutes=window_min), now,
-                                             min_confidence=floor)
-        today = ctx.store.species_for_day(now, min_confidence=floor)
-        first_ever = ctx.store.first_ever_on_day(now)
+        snapshot = ctx.store.display_snapshot(now, window_min, floor)
+        recent, window, today = snapshot["recent"], snapshot["window"], snapshot["today"]
         latest = recent[0] if recent else None
         day = now.strftime("%Y-%m-%d")
-        window_assessed = [_assess_species(ctx, s, day) for s in window]
+        today_assessed = [_assess_species(ctx, s, day) for s in today]
+        today_assessed.sort(key=lambda x: (_TIER_ORDER[x["tier"]], -x["count"]))
+        first_ever = [s["common_name"] for s in today_assessed if s["tier"] != "tentative"
+                      and snapshot["prior_heard"][s["common_name"]] is None]
+        listener = getattr(ctx.runtime, "listener", None)
+        audio = listener.health_snapshot() if listener else {}
+        listening = audio.get("healthy")
+        if listening is None and ctx.runtime is not None:
+            listening = getattr(ctx.runtime, "status", None) == "listening"
+        listener_state = "unknown" if listening is None else ("listening" if listening else "unavailable")
+        window_assessed = [_assess_species(ctx, s, s.last_heard.date().isoformat()) for s in window]
         window_assessed.sort(key=lambda x: (_TIER_ORDER[x["tier"]], -x["count"]))
         # tier of the most-recent bird, from its window/day track record
         latest_tier = None
         if latest is not None:
+            latest_day = latest.timestamp.date().isoformat()
             match = next((w for w in window_assessed if w["scientific_name"] == latest.scientific_name), None)
             if match is None:
                 from birdframe.reliability import GEO_DEFAULT, assess
@@ -371,6 +385,11 @@ def create_app(ctx: AppContext) -> FastAPI:
                 match = {"tier": assess(latest.confidence, geo, 1).tier}
             latest_tier = match["tier"]
         return {
+            "schema_version": 2, "day": day, "captured_at": now.astimezone().isoformat(timespec="seconds"),
+            "source_epoch": snapshot["source_epoch"], "raw_cursor": snapshot["raw_cursor"],
+            "min_confidence": floor, "prior_heard": snapshot["prior_heard"],
+            "today_species": today_assessed, "listening": listening, "listener_state": listener_state,
+            "coverage": ctx.store.listening_coverage(day, now),
             "now": now.strftime("%H:%M:%S"),
             "cursor": latest.id if latest else 0,
             "window_minutes": window_min,
@@ -384,18 +403,19 @@ def create_app(ctx: AppContext) -> FastAPI:
                 "noise_floor_dbfs": _metric(latest.noise_floor_dbfs),
                 "snr_db": _metric(latest.snr_db),
                 "at": latest.timestamp.strftime("%H:%M:%S"),
-                "seconds_ago": max(0, int((now - latest.timestamp).total_seconds())),
+                "timestamp": _detection_payload(latest)["timestamp"],
+                "seconds_ago": max(0, int(now.timestamp() - (datetime.fromisoformat(latest.occurred_at)
+                                        if latest.occurred_at else latest.timestamp).timestamp())),
                 "tier": latest_tier,
-                "clip_url": (f"/api/clip/{day}/{quote(latest.common_name)}"
-                             if ctx.store.clip_path(day, latest.common_name) else None),
+                "clip_url": (f"/api/clip/{latest_day}/{quote(latest.common_name)}"
+                             if ctx.store.clip_path(latest_day, latest.common_name) else None),
             },
             "feed": [
                 {**_detection_payload(d), "at": d.timestamp.strftime("%H:%M:%S")}
                 for d in recent
             ],
             "window_species": window_assessed,
-            "activity": ctx.store.activity_buckets(
-                now - timedelta(minutes=window_min), now, n=24, min_confidence=floor),
+            "activity": snapshot["activity"],
             "today_species_count": len(today),
             "new_today": sorted(first_ever),
         }
@@ -408,6 +428,28 @@ def create_app(ctx: AppContext) -> FastAPI:
         except ValueError:
             raise ValueError(f"{field} must be YYYY-MM-DD") from None
 
+    @app.get("/api/atlas")
+    def atlas(days: int = Query(28, ge=1, le=56)):
+        """Aggregate one local date per lock acquisition, including missing dates."""
+        now, floor = ctx.now(), _conf_floor()
+        dates = []
+        for offset in reversed(range(days)):
+            day = (now.date() - timedelta(days=offset)).isoformat()
+            entry = daily_voices(ctx, day, now, floor, include_clips=False)
+            entry["species"] = [
+                {k: voice[k] for k in ("common_name", "scientific_name", "count", "tier", "quarters")}
+                for voice in entry["species"] if voice["tier"] != "tentative"]
+            dates.append(entry)
+        return {"days": dates}
+
+    @app.get("/api/journal/{day}")
+    def journal_edition(day: str):
+        try:
+            canonical = _validated_day(day, "day")
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return journal_day(ctx, canonical, ctx.now(), _conf_floor())
+
     @app.get("/api/detections")
     def detections(after_id: int | None = Query(None, ge=0),
                    before_id: int | None = Query(None, ge=1),
@@ -415,6 +457,7 @@ def create_app(ctx: AppContext) -> FastAPI:
                    end_day: str | None = None,
                    species: str | None = None,
                    min_confidence: float = Query(0.0, ge=0.0, le=1.0),
+                   display: bool = False,
                    limit: int = Query(100, ge=1, le=250),
                    wait: float = Query(0.0, ge=0.0, le=30.0)):
         """Raw, cursor-addressable detections. Supplying ``after_id`` and
@@ -437,12 +480,25 @@ def create_app(ctx: AppContext) -> FastAPI:
             after_id=after_id, before_id=before_id,
             start_day=start_day, end_day=end_day,
             common_name=species.strip() if species else None,
-            min_confidence=min_confidence, limit=limit, wait_seconds=wait,
+            min_confidence=min_confidence, limit=limit, wait_seconds=wait, display=display,
         )
+        next_cursor = max((r["id"] for r in rows), default=after_id or 0)
+        next_before = min((r["id"] for r in rows), default=before_id)
+        metadata = {}
+        if display:
+            # Read the raw page first. Hidden rows must still advance the cursor.
+            floor = _conf_floor()
+            metadata = {"source_epoch": ctx.store.stream_position()[0], "min_confidence": floor,
+                        "day": ctx.now().date().isoformat()}
+            rows = [r for r in rows if r["confidence"] >= floor]
+            for row in rows:
+                stamp = row.pop("occurred_at") or datetime.fromisoformat(row["ts"]).astimezone().isoformat()
+                row["ts"] = row["timestamp"] = stamp
         return {
+            **metadata,
             "detections": rows,
-            "next_cursor": max((r["id"] for r in rows), default=after_id or 0),
-            "next_before": min((r["id"] for r in rows), default=before_id),
+            "next_cursor": next_cursor,
+            "next_before": next_before,
             "count_semantics": "BirdNET detection events/calls, not individual birds",
         }
 
@@ -564,7 +620,9 @@ def create_app(ctx: AppContext) -> FastAPI:
             return JSONResponse({"error": "no such image"}, status_code=404)
         with _postjob["lock"]:
             if _postjob["state"] == "running":
-                return {"status": "running"}
+                if _postjob["image_id"] != image_id:
+                    return JSONResponse({"error": "A different picture is being sent."}, status_code=409)
+                return {"status": "running", "image_id": image_id}
             _postjob.update(state="running", publish=None, detail="", image_id=image_id)
 
         def _run():
@@ -669,6 +727,7 @@ def create_app(ctx: AppContext) -> FastAPI:
             "whitelist_size": len(getattr(getattr(rt, "detector", None), "whitelist", []) or []),
             "openai_key_set": getattr(ctx.artist, "image_client", None) is not None,
             "image_model": getattr(getattr(ctx.artist, "image_client", None), "model", None),
+            "last_render": ctx.store.last_render(),
             "archive_bytes": _dir_size(archive) if archive else 0,
             "backup_count": backups.count if backups else 0,
             "backup_latest": backups.latest if backups else None,
@@ -686,6 +745,9 @@ def create_app(ctx: AppContext) -> FastAPI:
         host = ("your deploy command" if getattr(config, "public_deploy_command", "")
                 else "Cloudflare Pages" if getattr(config, "cloudflare_project", "") else None)
         return {**site.status, "enabled": True, "host": host,
+                "refresh_minutes": getattr(config, "public_refresh_minutes", 60),
+                "upload_minutes": getattr(config, "public_upload_minutes", 360),
+                "audio_enabled": getattr(config, "public_audio", False) is True,
                 "url": getattr(config, "public_site_url", "") or site.status.get("url")}
 
     @app.get("/api/public")
@@ -1024,7 +1086,7 @@ def create_app(ctx: AppContext) -> FastAPI:
     @app.get("/api/history")
     def history():
         rows = ctx.store.recent_images(limit=100)
-        # The most recently posted picture is the one currently on the frame.
+        # An acknowledgement doesn't establish what is physically visible.
         posted = [r for r in rows if r.posted_at is not None]
         on_frame_id = max(posted, key=lambda r: r.posted_at).id if posted else None
         return {"frame_enabled": bool(getattr(ctx.config, "frame_url", "")), "images": [
@@ -1033,7 +1095,8 @@ def create_app(ctx: AppContext) -> FastAPI:
              "style": r.style, "style_reason": r.style_reason,
              "art_profile": r.art_profile, "prompt": r.prompt, "species": r.species,
              "posted_at": r.posted_at.isoformat() if r.posted_at else None,
-             "on_frame": r.id == on_frame_id}
+             "last_sent": r.id == on_frame_id, "delivery": ctx.store.delivery(r.id),
+             "on_frame": None}
             for r in rows
         ]}
 
@@ -1083,12 +1146,10 @@ def create_app(ctx: AppContext) -> FastAPI:
         return {"image_id": rec.id, "publish": result.status, "detail": result.detail}
 
     # ---- Styles editor ----
-    import threading
-
     from birdframe import styles as stylemod
     from birdframe.rollup import build_prompt
 
-    _preview_jobs: dict[str, str] = {}
+    _preview_jobs: dict[Path, str] = {}
     _preview_lock = threading.Lock()
 
     def _reload_styles():
@@ -1099,14 +1160,22 @@ def create_app(ctx: AppContext) -> FastAPI:
         cfg = ctx.config
         return bool(cfg and cfg.style_mode == "pinned" and cfg.pinned_style == name)
 
-    def _preview_path(slug: str):
-        return Path(ctx.preview_dir) / f"{slug}.png" if ctx.preview_dir else None
+    def _preview_path(style, client=None):
+        if not ctx.preview_dir or style is None:
+            return None
+        if client is None:
+            client = getattr(ctx.artist, "image_client", None)
+        identity = [build_prompt(style, stylemod.SAMPLE_SCENE)]
+        for field in ("provider", "model", "quality", "size", "image_size"):
+            identity.append(str(getattr(client, field, "")))
+        digest = hashlib.sha256("\0".join(identity).encode()).hexdigest()[:24]
+        return Path(ctx.preview_dir) / f"{stylemod.slugify(style.name)}-{digest}.png"
 
     @app.get("/api/styles")
     def list_styles():
         items = []
         for s in stylemod.load_styles(ctx.styles_dir):
-            pp = _preview_path(s.name)
+            pp = _preview_path(s)
             items.append({
                 "name": s.name, "prompt": s.prompt, "avoid": s.avoid,
                 "collection": s.collection, "description": s.description,
@@ -1156,8 +1225,8 @@ def create_app(ctx: AppContext) -> FastAPI:
     def delete_style_ep(name: str):
         if len(stylemod.load_styles(ctx.styles_dir)) <= 1:
             return JSONResponse({"error": "can't delete the last style"}, status_code=400)
+        pp = _preview_path(stylemod.get_style(ctx.styles_dir, name))
         ok = stylemod.delete_style(ctx.styles_dir, name)
-        pp = _preview_path(stylemod.slugify(name))
         if pp and pp.exists():
             pp.unlink()
         _reload_styles()
@@ -1208,24 +1277,34 @@ def create_app(ctx: AppContext) -> FastAPI:
                           "(birdframe set-key openai|gemini) to generate previews"},
                 status_code=400)
         slug = style.name
+        pp = _preview_path(style, client)
+        if pp is None:
+            return JSONResponse({"error": "no preview directory configured"}, status_code=503)
         with _preview_lock:
-            if slug in _preview_jobs:
+            if _preview_jobs.get(pp) == "generating":
                 return {"status": "generating", "name": slug}
-            _preview_jobs[slug] = "generating"
+            if "generating" in _preview_jobs.values():
+                return JSONResponse({"error": "another example is being painted"}, status_code=409)
+            _preview_jobs[pp] = "generating"
 
         prompt = build_prompt(style, stylemod.SAMPLE_SCENE)
 
         def _run():
+            from birdframe.rendering import paint
+            partial = pp.with_suffix(f".{os.getpid()}-{threading.get_ident()}.partial")
             try:
-                art = client.generate(prompt)
-                pp = _preview_path(slug)
                 pp.parent.mkdir(parents=True, exist_ok=True)
-                pp.write_bytes(art)
-                with _preview_lock:
-                    _preview_jobs[slug] = "done"
+                art, _ = paint(ctx.store, client, prompt, ctx.now(), "preview")
+                partial.write_bytes(art)
+                partial.replace(pp)
             except Exception as exc:  # noqa: BLE001
                 with _preview_lock:
-                    _preview_jobs[slug] = f"error: {exc}"
+                    _preview_jobs[pp] = f"error: {type(exc).__name__}"
+            else:
+                with _preview_lock:
+                    _preview_jobs.pop(pp, None)
+            finally:
+                partial.unlink(missing_ok=True)
 
         # gpt-image generation takes ~2 min — never block the request on it.
         threading.Thread(target=_run, daemon=True).start()
@@ -1233,24 +1312,23 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.get("/api/styles/{name}/preview-status")
     def preview_status(name: str):
-        slug = stylemod.slugify(name)
-        pp = _preview_path(slug)
+        pp = _preview_path(stylemod.get_style(ctx.styles_dir, name))
         with _preview_lock:
-            state = _preview_jobs.get(slug)
-        if pp and pp.exists() and state != "generating":
-            return {"status": "ready"}
+            state = _preview_jobs.get(pp)
         if state == "generating":
             return {"status": "generating"}
         if state and state.startswith("error"):
             return {"status": "error", "detail": state}
+        if pp and pp.exists():
+            return {"status": "ready"}
         return {"status": "none"}
 
     @app.get("/api/styles/{name}/preview.png")
     def get_preview(name: str):
-        pp = _preview_path(stylemod.slugify(name))
+        pp = _preview_path(stylemod.get_style(ctx.styles_dir, name))
         if not pp or not pp.exists():
             return JSONResponse({"error": "no preview yet"}, status_code=404)
-        return FileResponse(pp, media_type="image/png")
+        return FileResponse(pp, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/settings")
     def get_settings():
@@ -1339,6 +1417,5 @@ def _derived_image(src: Path, key: str, make: Callable[[bytes], bytes]) -> Path:
 def _publish(ctx: AppContext, rec, force: bool = False):
     with open(rec.path, "rb") as fh:
         result = ctx.publisher.publish(fh.read(), force=force)
-    if result.status == "posted":
-        ctx.store.mark_posted(rec.id, ctx.now())
+    record_delivery(ctx.store, ctx.publisher, rec.id, ctx.now(), result)
     return result

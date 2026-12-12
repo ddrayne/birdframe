@@ -228,6 +228,18 @@ def test_trends_compare_lately_with_before_and_weigh_volume():
     assert seasons._times(trends["falling"][0]) == "40% as much"
 
 
+def test_sharp_decline_with_one_recent_record_still_ranks():
+    profiles = _season({"Wren": set(range(50))}, 50)
+    for i in range(29):
+        profiles[i].species["Robin"] = _heard(n=300)
+    profiles[-1].species["Robin"] = _heard(n=1)
+    result = analyse(profiles, today=START + timedelta(days=50))
+    decline, = result["trends"]["falling"]
+    assert decline["common_name"] == "Robin"
+    assert 0 < decline["ratio"] < 0.005
+    assert 0 < decline["recent_rate"] < 0.05
+
+
 def test_records_growth_and_chronicle():
     plan = {"Robin": set(range(40)), "Wren": set(range(40)), "Jay": {20},
             "Goose": set(range(25, 40)), "Swift": set(range(0, 18))}

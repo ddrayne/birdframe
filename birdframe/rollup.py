@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
+from birdframe.seasons import DAWN_WINDOW, DUSK_WINDOW, NIGHT_RATIO, DayProfile, night_hours
 from birdframe.store import SpeciesDay
 from birdframe.styles import Style
 
@@ -17,17 +19,43 @@ def season_for(when: datetime) -> str:
     return _SEASONS[when.month]
 
 
-def _time_of_day(when: datetime) -> str:
-    h = when.hour
-    if h < 8:
-        return "early morning"
-    if h < 12:
+def edition_for(when: datetime, slot_time: str = "") -> str:
+    hour = int(slot_time.split(":")[0]) if slot_time else when.hour
+    if hour < 12:
         return "morning"
-    if h < 17:
+    if hour < 17:
         return "afternoon"
-    if h < 21:
-        return "evening"
-    return "dusk"
+    return "evening"
+
+
+def chorus_bounds(profile: DayProfile, allowed: Collection[str] | None = None
+                  ) -> tuple[tuple[str, float] | None, tuple[str, float] | None]:
+    """First sustained morning activity and last sustained evening activity.
+
+    Seasons supplies the solar windows and sustained quarters. Apply its
+    night activity rule to this single day's evidence, without claiming that
+    these recordings cover the whole chorus.
+    """
+    night_end, night_start = night_hours(profile.sun)
+    night_minutes = (max(0, night_end or 0)
+                     + (max(0, 1440 - night_start) if night_start is not None else 0))
+    day_minutes = 1440 - night_minutes
+    mornings, evenings = [], []
+    for name, heard in profile.species.items():
+        if allowed is not None and name not in allowed:
+            continue
+        if heard.night:
+            night_rate = heard.night / night_minutes if night_minutes else 0
+            day_rate = (heard.detections - heard.night) / day_minutes if day_minutes else 0
+            if night_rate and night_rate >= NIGHT_RATIO * day_rate:
+                continue
+        if heard.morning is not None:
+            mornings.append((heard.morning, name))
+        if heard.evening is not None:
+            evenings.append((heard.evening, name))
+    first = min(mornings, default=None)
+    last = max(evenings, default=None)
+    return ((first[1], first[0]) if first else None, (last[1], last[0]) if last else None)
 
 
 @dataclass(frozen=True)
@@ -65,7 +93,8 @@ def _weather_tags(weather: str) -> list[str]:
 
 
 def build_art_profile(species: list[SpeciesDay], hours: list[int] | tuple[int, ...],
-                      first_ever: set[str], weather: str, when: datetime) -> ArtProfile:
+                      first_ever: set[str], weather: str, when: datetime,
+                      day_profile: DayProfile | None = None) -> ArtProfile:
     """Build a deterministic art-direction fingerprint from existing rollups."""
     clock = tuple((list(hours) + [0] * 24)[:24])
     counts = [max(0, species_day.count) for species_day in species]
@@ -77,11 +106,24 @@ def build_art_profile(species: list[SpeciesDay], hours: list[int] | tuple[int, .
         evenness = -sum(p * math.log(p) for p in proportions) / math.log(species_count)
     else:
         evenness = 0.0
-    heard = sum(clock)
-    basis = heard or total or 1
-    dawn_share = sum(clock[4:10]) / basis
-    dusk_share = sum(clock[17:22]) / basis
-    night_share = (sum(clock[:4]) + sum(clock[22:])) / basis
+    dawn_share = dusk_share = night_share = 0.0
+    morning = evening = None
+    if day_profile is not None:
+        sun = day_profile.sun
+        night_end, night_start = night_hours(sun)
+        dawn_count = dusk_count = night_count = 0
+        for quarter, count in enumerate(day_profile.quarters):
+            midpoint = quarter * 15 + 7.5
+            if sun.sunrise is not None and DAWN_WINDOW[0] <= midpoint - sun.sunrise <= DAWN_WINDOW[1]:
+                dawn_count += count
+            if sun.sunset is not None and DUSK_WINDOW[0] <= midpoint - sun.sunset <= DUSK_WINDOW[1]:
+                dusk_count += count
+            if ((night_end is not None and midpoint < night_end)
+                    or (night_start is not None and midpoint > night_start)):
+                night_count += count
+        basis = day_profile.detections or 1
+        dawn_share, dusk_share, night_share = dawn_count / basis, dusk_count / basis, night_count / basis
+        morning, evening = chorus_bounds(day_profile)
     active = [hour for hour, count in enumerate(clock) if count]
     span = active[-1] - active[0] + 1 if active else 0
     debuts = sum(s.common_name in first_ever for s in species)
@@ -114,9 +156,9 @@ def build_art_profile(species: list[SpeciesDay], hours: list[int] | tuple[int, .
     elif species_count >= 8 and evenness >= .65:
         archetype = "Many-voiced chorus"
     elif dawn_share >= .42:
-        archetype = "Dawn chorus"
+        archetype = "Dawn chorus" if morning else "Morning activity"
     elif dusk_share >= .34:
-        archetype = "Evening gathering"
+        archetype = "Evening gathering" if evening else "Evening activity"
     elif night_share >= .28:
         archetype = "Night watch"
     elif span >= 13:
@@ -125,17 +167,19 @@ def build_art_profile(species: list[SpeciesDay], hours: list[int] | tuple[int, .
         archetype = "Garden ensemble"
 
     if dawn_share >= max(dusk_share, night_share, .25):
-        cadence = "strongest around dawn"
+        cadence = "with activity around sunrise"
     elif dusk_share >= max(dawn_share, night_share, .25):
         cadence = "gathering toward evening"
     elif night_share >= max(dawn_share, dusk_share, .2):
         cadence = "with an unusual nocturnal presence"
     elif span:
         cadence = f"moving across {span} active hours"
-    else:
+    elif not species_count:
         cadence = "held in generous quiet"
-    summary = (f"{archetype}: {species_count} species and {total} detections, "
-               f"{cadence}.")
+    else:
+        cadence = ""
+    summary = f"{archetype}: {species_count} species and {total} detections"
+    summary += f", {cadence}." if cadence else "."
     return ArtProfile(
         species_count, total, round(dominant_share, 3), round(evenness, 3), clock,
         round(dawn_share, 3), round(dusk_share, 3), round(night_share, 3), span,
@@ -155,20 +199,21 @@ _PRECIPITATION = ("rain", "drizzle", "shower", "snow", "sleet")
 # Number-free phrases for the day's rhythm. Counts in a prompt tend to come
 # back as printed digits, or as that many birds.
 CHARACTER_PHRASES = {
-    "dawn-heavy": "most of its song came at dawn",
-    "dusk-heavy": "its chorus gathered toward evening",
-    "night-active": "voices carried on into the night",
-    "all-day": "song ran from early until late",
-    "species-rich": "an unusually varied chorus",
+    "dawn-heavy": "activity was concentrated around sunrise",
+    "dusk-heavy": "activity was concentrated around sunset",
+    "night-active": "some birds were detected after dark",
+    "all-day": "birds were recorded from early until late",
+    "species-rich": "a varied chorus",
     "even-chorus": "many voices in balance",
     "dominant-species": "one voice held the day",
-    "sparse": "a quiet, spacious day",
+    "sparse": "a spare arrangement",
 }
 
 
 # A note that only restates the archetype is left out.
 _ARCHETYPE_NOTES = {
-    "Dawn chorus": "dawn-heavy", "Evening gathering": "dusk-heavy",
+    "Dawn chorus": "dawn-heavy", "Morning activity": "dawn-heavy",
+    "Evening gathering": "dusk-heavy", "Evening activity": "dusk-heavy",
     "Night watch": "night-active", "All-day soundscape": "all-day",
     "Singular voice": "dominant-species", "Quiet garden": "sparse",
 }
@@ -196,39 +241,76 @@ def _character(profile: ArtProfile) -> str:
     skip = _ARCHETYPE_NOTES.get(profile.archetype)
     notes = [CHARACTER_PHRASES[tag] for tag in profile.tags
              if tag in CHARACTER_PHRASES and tag != skip]
-    return f"the day's character: {_a(profile.archetype.lower())}" + (
+    return f"the recorded character: {_a(profile.archetype.lower())}" + (
         f" — {', '.join(notes[:3])}" if notes else "")
+
+
+@dataclass(frozen=True)
+class CastMember:
+    species: SpeciesDay
+    role: str
+
+
+def select_cast(species: list[SpeciesDay], first_ever: set[str], edition: str,
+                morning: tuple[str, float] | None = None,
+                evening: tuple[str, float] | None = None) -> list[CastMember]:
+    """Choose visual roles from the eligible birds already heard in this scope."""
+    ranked = sorted(species, key=lambda s: (-s.count, -s.best_confidence, s.common_name))
+    by_name = {s.common_name: s for s in ranked}
+    cast: list[CastMember] = []
+    limit = 1 if edition == "morning" else 3
+
+    def add(name: str, role: str) -> None:
+        bird = by_name.get(name)
+        if len(cast) < limit and bird is not None and all(m.species != bird for m in cast):
+            cast.append(CastMember(bird, role))
+
+    if edition != "morning":
+        # Offer the foreground to a well-supported first record when there is
+        # one, without letting a single unheard-of match displace regulars.
+        debut = next((s for s in ranked if s.common_name in first_ever and s.count >= 4
+                      and s.best_confidence >= .70), None)
+        if debut is not None:
+            add(debut.common_name, "first-record")
+    if edition == "evening" and evening is not None:
+        add(evening[0], "sustained-evening")
+    if morning is not None:
+        add(morning[0], "sustained-morning")
+    for bird in ranked:
+        add(bird.common_name, "most-detected" if not cast else "supporting")
+    return cast
+
+
+_ROLE_GUIDANCE = {
+    "first-record": "a first in the listening record",
+    "sustained-morning": "heard consistently around sunrise",
+    "sustained-evening": "heard consistently around sunset",
+}
 
 
 def build_scene(species: list[SpeciesDay], first_ever: set[str],
                 weather: str, when: datetime, profile: ArtProfile | None = None,
-                place: str = "Edinburgh") -> str:
+                place: str = "Edinburgh", *, cast: list[CastMember] | None = None,
+                edition: str = "") -> str:
     season = season_for(when)
-    tod = _time_of_day(when)
+    tod = edition or edition_for(when)
     if not species:
         return (f"a quiet {place} garden on a {weather} {season} {tod}, "
-                f"with no birds singing today")
-    ranked = species  # already sorted by count desc from the store
-    dawn = min(species, key=lambda s: s.first_heard)
-    latest = max(species, key=lambda s: s.last_heard)
+                "with the garden itself as the subject")
+    cast = cast if cast is not None else select_cast(species, first_ever, tod)
     parts = [_setting(weather, season, tod, place)]
-    lead = ranked[0]
-    parts.append(f"the {_voice(lead)} singing prominently as the day's leading voice")
-    others = [_voice(s) for s in ranked[1:6]]
-    if others:
-        joined = others[0] if len(others) == 1 else f"{', '.join(others[:-1])} and {others[-1]}"
-        parts.append(f"with {joined} nearby")
-    if len(species) > 1:     # with one voice these would only repeat the lead
-        parts.append(f"the {dawn.common_name} opened the dawn chorus")
-        parts.append(f"the {latest.common_name} sang latest into the {tod}")
-    debuts = [s.common_name for s in ranked if s.common_name in first_ever]
-    if debuts:
-        parts.append("heard here for the very first time today, and quietly honoured: "
-                     + ", ".join(debuts))
+    for index, member in enumerate(cast):
+        subject = f"the {_voice(member.species)}"
+        if member.role in _ROLE_GUIDANCE:
+            subject += f", {_ROLE_GUIDANCE[member.role]},"
+        placement = ("as the focal subject on a spare branch" if index == 0
+                     else "as a supporting subject on a separate perch")
+        parts.append(f"{subject} {placement}")
+    parts.append("use the named birds only, with distinct silhouettes and space around their "
+                 "heads and feet; let a restrained seasonal plant detail anchor the garden")
     if profile is not None:
         parts.append(_character(profile))
-        parts.append("translate the day's activity into visual rhythm, layering and negative "
-                     "space, never into a literal number of individual birds")
+        parts.append("suggest the recorded activity through texture, visual rhythm and open space")
     return "; ".join(parts)
 
 
@@ -239,7 +321,9 @@ ACCURACY = ("Render every bird's plumage, size, beak shape and markings accurate
 # The picture hangs on an e-ink frame across a room; clear value structure
 # survives its limited palette far better than faint washes.
 DISPLAY = ("It will hang on an e-ink picture frame, so let the composition read "
-           "clearly from across a room, with confident tonal contrast.")
+           "clearly from across a room, with broad areas of confident tonal contrast "
+           "and legible pale cheeks, wing bars and other diagnostic markings. "
+           "Leave the portrait free of lettering, numbers, labels and captions.")
 
 
 def build_prompt(style: Style, scene: str) -> str:
@@ -247,4 +331,6 @@ def build_prompt(style: Style, scene: str) -> str:
     prompt += f"\n\n{ACCURACY} {DISPLAY}"
     if style.avoid:
         prompt += f"\n\nAvoid: {style.avoid}"
-    return prompt
+    # Older hand-edited styles may predate validation. Keep their other wording
+    # and apply the same rule to every part of the assembled provider prompt.
+    return "".join(char for char in prompt if not char.isdigit())

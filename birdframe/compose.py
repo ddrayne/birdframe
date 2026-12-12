@@ -80,17 +80,29 @@ def compose_final(art_bytes: bytes, date: datetime, species: list[str],
     return out.getvalue()
 
 
-def fallback_poster(date: datetime, species: list[str], label: str = "") -> bytes:
+def fallback_poster(date: datetime, species: list[str], label: str = "", *,
+                    feature_lead: bool = False) -> bytes:
     canvas = Image.new("RGB", (FRAME_W, FRAME_H), PAPER)
     draw = ImageDraw.Draw(canvas)
-    draw.text((60, 80), "Birds heard today", fill=INK, font=_font(64))
-    draw.text((60, 170), _caption_date(date, label), fill=INK, font=_font(36))
-    y = 300
-    if not species:
-        draw.text((60, y), "A quiet day — none detected.", fill=INK, font=_font(40))
-    for name in species[:20]:
-        draw.text((60, y), f"·  {name}", fill=INK, font=_font(44))
-        y += 62
+    if feature_lead and species:
+        draw.text((72, 112), _caption_date(date, label), fill=INK, font=_font(36))
+        draw.line((72, 210, FRAME_W - 72, 210), fill=INK, width=4)
+        draw.text((72, 440), "Birds heard", fill=INK, font=_font(44))
+        lead_font = _font(96)
+        while draw.textlength(species[0], font=lead_font) > FRAME_W - 144 and lead_font.size > 44:
+            lead_font = _font(lead_font.size - 4)
+        draw.text((72, 535), species[0], fill=INK, font=lead_font)
+        for index, name in enumerate(species[1:3]):
+            draw.text((72, 790 + index * 95), name, fill=INK, font=_font(56))
+    else:
+        draw.text((60, 80), "Birds heard today", fill=INK, font=_font(64))
+        draw.text((60, 170), _caption_date(date, label), fill=INK, font=_font(36))
+        y = 300
+        if not species:
+            draw.text((60, y), "A quiet day — none detected.", fill=INK, font=_font(40))
+        for name in species[:20]:
+            draw.text((60, y), f"·  {name}", fill=INK, font=_font(44))
+            y += 62
     out = io.BytesIO()
     canvas.save(out, format="PNG")
     return out.getvalue()

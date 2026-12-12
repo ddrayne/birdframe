@@ -19,7 +19,7 @@ midnight blue through dawn peach to daylight cream, plumage-true accents
 dawn-heavy, dusk-heavy, all-day, species-rich, night-active, first-arrival
 
 ## Prompt
-A beautiful data-led dawn-chorus clock depicting {scene}. Organise the portrait around a subtle 24-hour radial structure: quiet hours remain spacious, active hours gain rings, marks and botanical density, and peak song creates a gentle visual pulse. Place each real species once in a natural relationship to its active part of the clock, accurately painted as a natural-history vignette. No numbers or chart labels. Portrait editorial artwork, emotional before analytical.
+An illustrated dawn-chorus wheel depicting {scene}. Let an open arc and restrained botanical shapes suggest the turning of the day. Give each named bird a distinct silhouette and a generous place in the circle. The wheel is an unmarked decorative motif without clock hands, tick marks or plotted activity. Portrait orientation.
 
 ## Avoid
 dashboard UI, readable numerals, literal bar chart, one bird per detection, duplicated species, infographic icons, watermarks

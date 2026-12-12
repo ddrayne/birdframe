@@ -19,7 +19,7 @@ seasonal botanical colour, sepia ink, weather blue, warm rag paper
 first-arrival, spring, autumn, species-rich, clear, changeable
 
 ## Prompt
-A richly observed phenology almanac plate depicting {scene}. Combine accurate watercolour birds with seasonal Edinburgh plants, tiny weather notations without words, lunar and daylight motifs, pressed-leaf impressions and delicate ruled compartments. Give first-ever arrivals a quiet ceremonial emphasis. Let detection density influence the fullness of each compartment, never the number of birds. Portrait page from a deeply personal naturalist's lifelong notebook.
+A phenology almanac plate depicting {scene}. Combine accurate watercolour birds with restrained seasonal garden plants, pressed-leaf impressions and delicate ruled compartments. Keep compartments free of notation and spacious around the birds. Portrait page from a naturalist's notebook.
 
 ## Avoid
 readable invented text, calendar numbers, scrapbook kitsch, fake photographs, repeated species, watermarks

@@ -5,8 +5,9 @@ import json
 import sqlite3
 import threading
 import time
+import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
@@ -24,6 +25,7 @@ class Detection:
     peak_dbfs: float | None = None
     noise_floor_dbfs: float | None = None
     snr_db: float | None = None
+    occurred_at: str | None = None
 
 
 @dataclass
@@ -115,6 +117,34 @@ class Store:
             for name in ("rms_dbfs", "peak_dbfs", "noise_floor_dbfs", "snr_db"):
                 if name not in detection_columns:
                     self._conn.execute(f"ALTER TABLE detections ADD COLUMN {name} REAL")
+            if "occurred_at" not in detection_columns:
+                self._conn.execute("ALTER TABLE detections ADD COLUMN occurred_at TEXT")
+            # Deleting the last row in a plain INTEGER PRIMARY KEY table lets
+            # SQLite reuse its id. Keep the stream watermark across vetoes.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS stream_state (singleton INTEGER PRIMARY KEY,"
+                " epoch TEXT NOT NULL, cursor INTEGER NOT NULL)")
+            self._conn.execute(
+                "INSERT OR IGNORE INTO stream_state SELECT 1, ?, COALESCE(MAX(id), 0)"
+                " FROM detections", (uuid.uuid4().hex,))
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS listening_intervals (start REAL PRIMARY KEY, end REAL NOT NULL)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_listened_end ON listening_intervals(end)")
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS frame_delivery (image_id INTEGER PRIMARY KEY,"
+                " requested_at TEXT NOT NULL, job_id TEXT, item_id TEXT, state TEXT NOT NULL,"
+                " simulated INTEGER)")
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS render_attempts (id INTEGER PRIMARY KEY,"
+                " started TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,"
+                " trigger TEXT NOT NULL, slot TEXT UNIQUE, state TEXT NOT NULL,"
+                " prompt_hash TEXT NOT NULL, receipt TEXT)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_render_time ON render_attempts(started)")
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS scheduled_slots ("
+                " day TEXT NOT NULL, slot TEXT NOT NULL, started TEXT NOT NULL,"
+                " state TEXT NOT NULL, PRIMARY KEY (day, slot))")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_scheduled_started ON scheduled_slots(started)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_det_day ON detections(day)")
             # Read-only dashboard exploration grows much faster than the original
             # day view. These indexes do not alter a detection; they keep species
@@ -144,6 +174,11 @@ class Store:
                     PRIMARY KEY (day, common_name))"""
             )
             self._conn.execute(
+                """CREATE TABLE IF NOT EXISTS private_clips (
+                    day TEXT NOT NULL, common_name TEXT NOT NULL,
+                    PRIMARY KEY (day, common_name))"""
+            )
+            self._conn.execute(
                 """CREATE TABLE IF NOT EXISTS images (
                     id INTEGER PRIMARY KEY,
                     generated_at TEXT NOT NULL,
@@ -169,6 +204,8 @@ class Store:
             ):
                 if name not in image_columns:
                     self._conn.execute(f"ALTER TABLE images ADD COLUMN {name} {definition}")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_images_day ON images("
+                               "COALESCE(source_day, substr(generated_at,1,10)), generated_at)")
 
     def backup_to(self, path: Path) -> None:
         """Write a transactionally consistent copy, including committed WAL data."""
@@ -184,11 +221,15 @@ class Store:
 
     def add_detection(self, det: Detection) -> int:
         with self._new_detection, self._conn:
+            self._conn.execute(
+                "UPDATE stream_state SET cursor=MAX(cursor, COALESCE((SELECT MAX(id) FROM detections),0))+1"
+                " WHERE singleton=1")
             cur = self._conn.execute(
-                "INSERT INTO detections (ts, day, scientific_name, common_name, confidence,"
+                "INSERT INTO detections (id, occurred_at, ts, day, scientific_name, common_name, confidence,"
                 " rms_dbfs, peak_dbfs, noise_floor_dbfs, snr_db)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (det.timestamp.strftime(_ISO), det.timestamp.strftime("%Y-%m-%d"),
+                " VALUES ((SELECT cursor FROM stream_state WHERE singleton=1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (det.timestamp.astimezone().isoformat(timespec="seconds"),
+                 det.timestamp.strftime(_ISO), det.timestamp.strftime("%Y-%m-%d"),
                  det.scientific_name, det.common_name, det.confidence,
                  det.rms_dbfs, det.peak_dbfs, det.noise_floor_dbfs, det.snr_db),
             )
@@ -261,24 +302,26 @@ class Store:
         'capture current birds' snapshot of the recent live soundscape."""
         rows = self._conn.execute(
             "SELECT ts, scientific_name, common_name, confidence FROM detections"
-            " WHERE ts >= ? AND ts <= ?",
-            (start.strftime(_ISO), end.strftime(_ISO)),
+            " WHERE ts >= ? AND ts <= ? AND confidence >= ?",
+            (start.strftime(_ISO), end.strftime(_ISO), min_confidence),
         ).fetchall()
         return self._aggregate(rows, min_confidence)
 
-    def recent_detections(self, limit: int = 50, min_confidence: float = 0.0) -> list[Detection]:
+    def recent_detections(self, limit: int = 50, min_confidence: float = 0.0,
+                          *, through: datetime | None = None) -> list[Detection]:
         """The most recent individual detections, newest first — the live feed."""
         rows = self._conn.execute(
-            "SELECT id, ts, scientific_name, common_name, confidence,"
+            "SELECT id, ts, occurred_at, scientific_name, common_name, confidence,"
             " rms_dbfs, peak_dbfs, noise_floor_dbfs, snr_db FROM detections"
-            " WHERE confidence >= ? ORDER BY ts DESC, id DESC LIMIT ?",
-            (min_confidence, limit),
+            " WHERE confidence >= ? AND ts <= ? ORDER BY ts DESC, id DESC LIMIT ?",
+            (min_confidence, (through or datetime.max).strftime(_ISO), limit),
         ).fetchall()
         return [
             Detection(datetime.strptime(r["ts"], _ISO), r["scientific_name"],
                       r["common_name"], r["confidence"], id=r["id"],
                       rms_dbfs=r["rms_dbfs"], peak_dbfs=r["peak_dbfs"],
-                      noise_floor_dbfs=r["noise_floor_dbfs"], snr_db=r["snr_db"])
+                      noise_floor_dbfs=r["noise_floor_dbfs"], snr_db=r["snr_db"],
+                      occurred_at=r["occurred_at"])
             for r in rows
         ]
 
@@ -289,7 +332,7 @@ class Store:
                          common_name: str | None = None,
                          min_confidence: float = 0.0,
                          limit: int = 100,
-                         wait_seconds: float = 0.0) -> list[dict]:
+                         wait_seconds: float = 0.0, display: bool = False) -> list[dict]:
         """Cursor-friendly raw observations; optionally wait for a new row."""
         limit = max(1, min(int(limit), 250))
         wait_seconds = max(0.0, min(float(wait_seconds), 30.0))
@@ -310,6 +353,7 @@ class Store:
             direction = "ASC" if after_id is not None else "DESC"
             rows = self._conn.execute(
                 "SELECT id, ts, day, common_name, scientific_name, confidence,"
+                + (" occurred_at," if display else "") +
                 " rms_dbfs, peak_dbfs, noise_floor_dbfs, snr_db FROM detections WHERE "
                 + " AND ".join(clauses) + f" ORDER BY id {direction} LIMIT ?", params,
             ).fetchall()
@@ -403,6 +447,35 @@ class Store:
                 (day, common_name, scientific_name, confidence, path, ts.strftime(_ISO)),
             )
 
+    def set_clip_private(self, day: str, common_name: str, private: bool) -> None:
+        """Withhold a species-day and any future replacement, without deleting audio."""
+        try:
+            valid_day = isinstance(day, str) and date.fromisoformat(day).isoformat() == day
+        except ValueError:
+            valid_day = False
+        if not valid_day or not isinstance(common_name, str) or not common_name or common_name != common_name.strip():
+            raise ValueError("Use a valid YYYY-MM-DD date and an exact species name")
+        with self._conn:
+            if private:
+                exists = self._conn.execute(
+                    "SELECT 1 FROM clips WHERE day=? AND common_name=? UNION ALL "
+                    "SELECT 1 FROM detections WHERE day=? AND common_name=? LIMIT 1",
+                    (day, common_name, day, common_name)).fetchone()
+                if not exists:
+                    raise ValueError("No matching species record for that day")
+                self._conn.execute("INSERT OR IGNORE INTO private_clips VALUES (?, ?)",
+                                   (day, common_name))
+            else:
+                result = self._conn.execute(
+                    "DELETE FROM private_clips WHERE day=? AND common_name=?", (day, common_name))
+                if not result.rowcount:
+                    raise ValueError("No matching private recording exclusion")
+
+    def private_clips(self) -> list[dict]:
+        """Owner-only exclusions; publication must fail if this query fails."""
+        return [dict(row) for row in self._conn.execute(
+            "SELECT day, common_name FROM private_clips ORDER BY day DESC, common_name")]
+
     def clip_path(self, day: str, common_name: str) -> str | None:
         r = self._conn.execute(
             "SELECT path FROM clips WHERE day = ? AND common_name = ?",
@@ -422,7 +495,77 @@ class Store:
             self._conn.execute("DELETE FROM clips WHERE common_name = ?", (common_name,))
             cur = self._conn.execute(
                 "DELETE FROM detections WHERE common_name = ?", (common_name,))
+            if cur.rowcount:
+                self._conn.execute("UPDATE stream_state SET epoch=?", (uuid.uuid4().hex,))
+                self._new_detection.notify_all()
             return cur.rowcount
+
+    def stream_position(self) -> tuple[str, int]:
+        row = self._conn.execute("SELECT epoch, cursor FROM stream_state WHERE singleton=1").fetchone()
+        return row["epoch"], row["cursor"]
+
+    def display_snapshot(self, when: datetime, window_minutes: int, floor: float) -> dict:
+        """Fast local reads under one lock. The cursor includes hidden events."""
+        start = when - timedelta(minutes=window_minutes)
+        day = when.strftime("%Y-%m-%d")
+        epoch, cursor = self.stream_position()
+        cols = "SELECT ts, scientific_name, common_name, confidence FROM detections"
+        today = self._aggregate(self._conn.execute(
+            cols + " WHERE day=? AND confidence>=? AND ts<=?",
+            (day, floor, when.strftime(_ISO))))
+        window = self._aggregate(self._conn.execute(
+            cols + " WHERE ts BETWEEN ? AND ? AND confidence>=?",
+            (start.strftime(_ISO), when.strftime(_ISO), floor)))
+        previous = {}
+        for s in today:
+            row = self._conn.execute(
+                "SELECT day FROM detections WHERE common_name=? AND ts < ?"
+                " ORDER BY ts DESC LIMIT 1", (s.common_name, day)).fetchone()
+            previous[s.common_name] = row[0] if row else None
+        return {"source_epoch": epoch, "raw_cursor": cursor, "today": today,
+                "prior_heard": previous, "window": window,
+                "recent": self.recent_detections(40, floor, through=when),
+                "activity": self.activity_buckets(start, when, n=24, min_confidence=floor)}
+
+    def record_listening(self, when: datetime, duration_s: float) -> None:
+        """Merge intervals of analysed samples, including quiet and overlapping chunks."""
+        if duration_s <= 0:
+            return
+        end = when.timestamp()
+        start = end - duration_s
+        with self._conn:
+            # Intervals are disjoint. Only the predecessor and the following
+            # starts within this chunk can touch it, even for a late arrival.
+            prior = self._conn.execute(
+                "SELECT start, end FROM listening_intervals WHERE start<=?"
+                " ORDER BY start DESC LIMIT 1", (start,)).fetchone()
+            if prior and prior["end"] >= start:
+                start = prior["start"]
+            newest = self._conn.execute(
+                "SELECT end FROM listening_intervals WHERE start BETWEEN ? AND ?"
+                " ORDER BY start DESC LIMIT 1", (start, end)).fetchone()
+            if newest:
+                end = max(end, newest["end"])
+                self._conn.execute("DELETE FROM listening_intervals WHERE start BETWEEN ? AND ?",
+                                   (start, end))
+            self._conn.execute("INSERT INTO listening_intervals(start,end) VALUES (?,?)", (start, end))
+
+    def listening_coverage(self, day: str, through: datetime | None = None) -> dict:
+        """Union length in real seconds, allowing for 23/25-hour local dates."""
+        local = datetime.strptime(day, "%Y-%m-%d")
+        lo, hi = local.timestamp(), (local + timedelta(days=1)).timestamp()
+        if through is not None:
+            hi = max(lo, min(hi, through.timestamp()))
+        rows = self._conn.execute(
+            "SELECT start, end FROM listening_intervals WHERE start>=? AND start<?"
+            " UNION ALL SELECT * FROM (SELECT start, end FROM listening_intervals"
+            " WHERE start<? ORDER BY start DESC LIMIT 1) WHERE end>?", (lo, hi, lo, lo)).fetchall()
+        tracked = self._conn.execute("SELECT MIN(start) FROM listening_intervals").fetchone()[0]
+        seconds = sum(max(0, min(hi, r[1]) - max(lo, r[0])) for r in rows)
+        return {"seconds": round(seconds, 1) if tracked is not None and tracked < hi else None,
+                "elapsed_seconds": round(hi - lo, 1),
+                "analysed_through": (datetime.fromtimestamp(min(hi, max(r[1] for r in rows)))
+                                     .astimezone().isoformat(timespec="seconds") if rows else None)}
 
     def life_list(self) -> list[dict]:
         """Every species ever heard: first/last date, total count, best confidence,
@@ -930,7 +1073,8 @@ class Store:
         ).fetchone()
         return row["first"], row["last"]
 
-    def day_profile(self, day: str) -> list[dict]:
+    def day_profile(self, day: str, *, through: datetime | None = None,
+                    min_confidence: float = 0.0) -> list[dict]:
         """One day's detections folded to species × quarter-hour: a count, the
         best confidence and the first/last timestamp in each 15-minute slot.
 
@@ -950,8 +1094,11 @@ class Store:
             " COUNT(rms_dbfs) AS level_n, SUM(rms_dbfs) AS level_sum,"
             " MAX(peak_dbfs) AS peak_best, COUNT(noise_floor_dbfs) AS noise_n,"
             " SUM(noise_floor_dbfs) AS noise_sum"
-            " FROM detections WHERE day = ? GROUP BY common_name, quarter",
-            (day,),
+            " FROM detections WHERE day = ? AND confidence >= ?"
+            + (" AND ts <= ?" if through is not None else "")
+            + " GROUP BY common_name, quarter",
+            (day, min_confidence, through.strftime(_ISO)) if through is not None
+            else (day, min_confidence),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -1002,8 +1149,34 @@ class Store:
         ).fetchone()
         return row["n"]
 
+    def reserve_scheduled_slot(self, when: datetime, slot: str) -> bool:
+        """Reserve a daily slot once, even across restarts and processes."""
+        try:
+            parsed = datetime.strptime(slot, "%H:%M")
+        except (ValueError, TypeError):
+            raise ValueError("Invalid scheduled slot") from None
+        if parsed.strftime("%H:%M") != slot:
+            raise ValueError("Invalid scheduled slot")
+        with self._conn:
+            result = self._conn.execute(
+                "INSERT OR IGNORE INTO scheduled_slots (day, slot, started, state) VALUES (?, ?, ?, ?)",
+                (when.date().isoformat(), slot, when.isoformat(timespec="microseconds"), "reserved"))
+            return result.rowcount == 1
+
+    def finish_scheduled_slot(self, when: datetime, slot: str, state: str) -> None:
+        with self._conn:
+            result = self._conn.execute(
+                "UPDATE scheduled_slots SET state=? WHERE day=? AND slot=? AND state='reserved'",
+                (state, when.date().isoformat(), slot))
+            if result.rowcount != 1:
+                raise ValueError("Scheduled slot was not reserved")
+
+    def last_scheduled_slot_at(self) -> datetime | None:
+        row = self._conn.execute("SELECT MAX(started) AS latest FROM scheduled_slots").fetchone()
+        return datetime.fromisoformat(row["latest"]) if row and row["latest"] else None
+
     def last_posted_at(self) -> datetime | None:
-        """When the most recent image actually landed on the frame — used to
+        """When the most recent image was accepted by the frame — used to
         rehydrate the scheduler after a restart so a slot doesn't re-fire."""
         row = self._conn.execute(
             "SELECT MAX(posted_at) AS t FROM images WHERE posted_at IS NOT NULL"
@@ -1046,3 +1219,69 @@ class Store:
                 "UPDATE images SET posted_at = ? WHERE id = ?",
                 (when.strftime(_ISO), image_id),
             )
+
+    def update_delivery(self, image_id: int, when: datetime, job_id: str | None,
+                        item_id: str | None, state: str, simulated: bool | None) -> None:
+        """A late worker for an older job must not change the latest receipt."""
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO frame_delivery VALUES (?,?,?,?,?,?)"
+                " ON CONFLICT(image_id) DO UPDATE SET requested_at=excluded.requested_at,"
+                " job_id=excluded.job_id,item_id=excluded.item_id,state=excluded.state,"
+                " simulated=excluded.simulated WHERE excluded.requested_at>frame_delivery.requested_at"
+                " OR (excluded.requested_at=frame_delivery.requested_at"
+                " AND excluded.job_id IS frame_delivery.job_id)",
+                (image_id, when.isoformat(timespec="microseconds"), job_id, item_id, state, simulated))
+
+    def delivery(self, image_id: int) -> dict | None:
+        row = self._conn.execute("SELECT * FROM frame_delivery WHERE image_id=?", (image_id,)).fetchone()
+        if not row:
+            return None
+        return {**row, "simulated": None if row["simulated"] is None else bool(row["simulated"])}
+
+    def begin_render(self, when: datetime, provider: str, model: str, trigger: str,
+                     slot: str | None, prompt_hash: str, limit: int | None = None) -> int | None:
+        """Reserve a schedule slot before provider I/O. Manual editions are independent."""
+        with self._conn:
+            if trigger in ("scheduled", "live"):
+                # Take SQLite's writer lock before checking for a concurrent
+                # reservation. Old images don't have a corresponding attempt.
+                self._conn.execute("BEGIN IMMEDIATE")
+                if slot and self._conn.execute(
+                        "SELECT 1 FROM render_attempts WHERE slot=?", (slot,)).fetchone():
+                    return None
+                if limit is not None:
+                    day = when.strftime("%Y-%m-%d")
+                    used = self._conn.execute(
+                        "SELECT COUNT(*) FROM render_attempts WHERE started>=? AND started<?"
+                        " AND trigger IN ('live','scheduled') AND state IN ('pending','received','unknown')",
+                        (day, (when + timedelta(days=1)).date().isoformat())).fetchone()[0]
+                    legacy = self._conn.execute(
+                        "SELECT COUNT(*) FROM images WHERE generated_at>=? AND generated_at<?"
+                        " AND style NOT LIKE '%(fallback)%' AND (trigger IS NULL OR trigger IN ('live','scheduled'))"
+                        " AND json_extract(art_profile,'$.render.attempt_id') IS NULL",
+                        (day, (when + timedelta(days=1)).date().isoformat())).fetchone()[0]
+                    if used + legacy >= limit:
+                        return 0
+                last = self._conn.execute(
+                    "SELECT state FROM render_attempts WHERE provider=? AND started BETWEEN ? AND ?"
+                    " ORDER BY started DESC, id DESC LIMIT 1",
+                    (provider, (when - timedelta(hours=6)).strftime(_ISO), when.strftime(_ISO))).fetchone()
+                if last and last["state"] == "quota":
+                    return 0
+            row = self._conn.execute(
+                "INSERT INTO render_attempts (started,provider,model,trigger,slot,state,prompt_hash)"
+                " VALUES (?,?,?,?,?,'pending',?) ON CONFLICT(slot) DO NOTHING",
+                (when.strftime(_ISO), provider, model, trigger, slot, prompt_hash))
+            return row.lastrowid if row.rowcount else None
+
+    def finish_render(self, attempt_id: int, state: str, receipt: dict) -> None:
+        with self._conn:
+            self._conn.execute("UPDATE render_attempts SET state=?, receipt=? WHERE id=?",
+                               (state, json.dumps(receipt), attempt_id))
+
+    def last_render(self) -> dict | None:
+        row = self._conn.execute(
+            "SELECT started,provider,model,trigger,state,receipt FROM render_attempts"
+            " ORDER BY id DESC LIMIT 1").fetchone()
+        return {**row, "receipt": json.loads(row["receipt"] or "{}")} if row else None

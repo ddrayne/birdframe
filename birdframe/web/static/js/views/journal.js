@@ -50,6 +50,7 @@ async function renderDay(token, dayName) {
         <h1>${esc(dateLabel(day.date))}</h1>
         <p class="muted" style="font:400 19px/1.5 var(--serif)">${esc(dayStory(day))}</p>
         <div class="button-row" style="margin-top:22px">
+          <a class="btn" href="#listening/${day.date}">Explore the calls</a>
           ${older ? `<a class="btn secondary" href="#journal/${older}">← Older day</a>` : ''}
           ${newer ? `<a class="btn secondary" href="#journal/${newer}">Newer day →</a>` : ''}
         </div>
