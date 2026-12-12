@@ -5,7 +5,7 @@ import hashlib
 import os
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from birdframe.config import DEFAULT_NARRATION_MODEL
 from birdframe.delivery import record_delivery
-from birdframe.web.journal import daily_voices, journal_day
+from birdframe.web.journal import atlas_day, daily_voices, journal_day
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -124,6 +124,9 @@ def create_app(ctx: AppContext) -> FastAPI:
     import threading as _threading
     from birdframe.seasons import SeasonArchive
     app = FastAPI(title="birdframe")
+    # The shell maps relative ES imports into a single release namespace.
+    # A fresh navigation also gets fresh nested and lazy-loaded modules.
+    app.mount("/static/v{version:int}/js", StaticFiles(directory=STATIC / "js"), name="modules")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     from birdframe.web.portraits import mount_portraits
     mount_portraits(app, ctx.photo_cache)
@@ -145,9 +148,7 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.middleware("http")
     async def revalidate_shell(request: Request, call_next):
-        """The ES modules are imported without version stamps, so without an
-        explicit policy a phone may heuristically cache an old core.js next to
-        a new app.js after an update. Revalidating is a cheap 304 on the LAN."""
+        """Also revalidate shell assets on clients without import maps."""
         response = await call_next(request)
         path = request.url.path
         if path in ("/", "/sw.js") or path.startswith("/static/"):
@@ -435,15 +436,28 @@ def create_app(ctx: AppContext) -> FastAPI:
     def atlas(days: int = Query(28, ge=1, le=56)):
         """Aggregate one local date per lock acquisition, including missing dates."""
         now, floor = ctx.now(), _conf_floor()
-        dates = []
-        for offset in reversed(range(days)):
-            day = (now.date() - timedelta(days=offset)).isoformat()
-            entry = daily_voices(ctx, day, now, floor, include_clips=False)
-            entry["species"] = [
-                {k: voice[k] for k in ("common_name", "scientific_name", "count", "tier", "quarters")}
-                for voice in entry["species"] if voice["tier"] != "tentative"]
-            dates.append(entry)
+        dates = [atlas_day(ctx, (now.date() - timedelta(days=offset)).isoformat(), now, floor)
+                 for offset in reversed(range(days))]
         return JSONResponse({"days": dates})
+
+    @app.get("/api/almanac")
+    def almanac():
+        """Private calendar of aggregate detections, including dates with no evidence."""
+        now, floor = ctx.now(), _conf_floor()
+        today = now.date()
+        first, _ = ctx.store.listening_span()
+        first_day = date.fromisoformat(first) if first else today
+        start = min(today, max(first_day, today - timedelta(days=365)))
+        dates = [atlas_day(ctx, (start + timedelta(days=offset)).isoformat(), now, floor,
+                           include_twilight=True)
+                 for offset in range((today - start).days + 1)]
+        latitude = getattr(ctx.config, "latitude", 55.95)
+        longitude = getattr(ctx.config, "longitude", -3.19)
+        near_edinburgh = abs(latitude - 55.95) <= .15 and abs(longitude + 3.19) <= .15
+        return JSONResponse({"days": dates, "today": today.isoformat(),
+                             "local_time": now.strftime("%H:%M"),
+                             "place": "Edinburgh" if near_edinburgh else "Local station"},
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/api/journal/{day}")
     def journal_edition(day: str):

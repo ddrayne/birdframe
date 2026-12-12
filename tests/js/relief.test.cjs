@@ -118,3 +118,13 @@ test('keeps empty days and coverage distinct from a filter with no matching spec
   assert.ok(dawn.rows[2].cells.every(cell => cell === null));
   assert.equal(positions(days).rows[2].cells[34].count, 6);
 });
+
+test('the atlas keeps the requested period and centres older wheel selections', async () => {
+  const {atlasWindow} = await modulePromise;
+  const dates = Array.from({length:60}, (_,i)=>({day:String(i)}));
+  assert.deepEqual(atlasWindow(dates,7,'22'),dates.slice(19,26));
+  assert.deepEqual(atlasWindow(dates,28,'1'),dates.slice(0,28));
+  assert.deepEqual(atlasWindow(dates,28,'59'),dates.slice(-28));
+  assert.deepEqual(atlasWindow(dates,28,'unknown'),dates.slice(-28));
+  assert.deepEqual(atlasWindow(dates.slice(0,2),28,'0'),dates.slice(0,2));
+});

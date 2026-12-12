@@ -16,7 +16,7 @@ function appearance() {
     toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${night ?
       '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>' :
       '<path d="M20 14a8.5 8.5 0 0 1-10-10 8.5 8.5 0 1 0 10 10Z"/>'}</svg>`;
-    document.querySelector('meta[name=theme-color]').content = night ? '#101f20' : '#f9f8f3';
+    document.querySelector('meta[name=theme-color]').content = night ? '#091921' : '#f8f7f2';
     toggle.onclick = () => {
       followSystem = false;
       root.dataset.theme = night ? 'day' : 'night';
@@ -34,6 +34,8 @@ function finder() {
   const list = document.querySelector('#findResults');
   const pages = [...document.querySelectorAll('.app-header [data-nav]')].map(link =>
     [link.textContent.trim() || link.title, link.hash, 'Page']);
+  pages.push(['Today’s activity', '#live', 'Live']);
+  pages.push(['Seasonal species index','#almanac?section=index','Atlas'], ['The listening year', '#almanac', '3D year wheel'], ['Compare voices', '#almanac?section=compare', 'Atlas']);
   pages.push(['3D chorus landscape','#atlas','Atlas'], ['3D species clock','#atlas?view=species','Atlas'],
     ['Heatmap','#atlas?view=flat','Atlas'], ['Dawn chart','#atlas?view=classic','Atlas']);
   pages.push(['Paint a day', '#pictures/reimagine', 'Studio'], ['Style library', '#pictures/library', 'Studio']);

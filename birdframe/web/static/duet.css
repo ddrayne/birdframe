@@ -1,0 +1,65 @@
+.duet {
+  --duet-a: var(--gold);
+  --duet-b: #126e65;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 16px 30px;
+  color: var(--ink);
+  padding-block: clamp(24px, 4vw, 48px) 10px;
+}
+:root[data-theme=night] .duet { --duet-b: #79d8cb; }
+.duet-tone-0 { --duet-tone: var(--duet-a); }
+.duet-tone-1 { --duet-tone: var(--duet-b); }
+.duet-heading { align-self: center; }
+.duet-heading h2 { margin: 0; font: 400 clamp(27px, 3vw, 43px)/1.05 var(--serif); letter-spacing: -.036em; }
+.duet-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.duet-choice { display: grid; grid-template-columns: minmax(0, 2fr) minmax(76px, 1fr); min-width: 0; gap: 4px; }
+.duet-choice label { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.duet-choice i, .duet-measures i { display: inline-block; inline-size: 8px; block-size: 8px; flex: none; border-radius: 50%; background: var(--duet-tone); }
+.duet-choice :is(select, input) { min-width: 0; width: 100%; min-height: 36px; padding-inline: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 12px; }
+.duet-choice select { font-weight: 650; }
+.duet-choice input { color: var(--ink-soft); }
+.duet-choice input::placeholder { color: var(--ink-faint); }
+.duet-body, .duet-caption, .duet-empty { grid-column: 1 / -1; }
+.duet-graphs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.duet-graphs figure { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: clamp(13px, 2.1vw, 26px) clamp(13px, 2.1vw, 26px) 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
+.duet-graphs figcaption, .duet-overlap > div { min-width: 0; }
+.duet h3 { margin: 0; font: 500 20px/1.2 var(--serif); letter-spacing: -.017em; }
+.duet figcaption p, .duet-overlap p, .duet-caption, .duet-empty { margin: 3px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
+.duet-plot { margin-top: 12px; touch-action: pan-y; cursor: crosshair; }
+.duet-plot svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.duet-plot text { fill: var(--ink-faint); font: 11px var(--mono); }
+.duet-grid, .duet-cursor, .duet-trace, .duet-gap { vector-effect: non-scaling-stroke; }
+.duet-grid { stroke: var(--line); }
+.duet-cursor { stroke: var(--ink-faint); stroke-dasharray: 2 3; }
+.duet-trace { fill: none; stroke: var(--duet-tone); stroke-width: 1.7; stroke-linejoin: round; }
+.duet-trace.duet-tone-1 { stroke-dasharray: 3 2; }
+.duet-fill, .duet-bar { fill: var(--duet-tone); }
+.duet-fill { fill-opacity: .12; }
+.duet-bar { fill-opacity: .79; }
+.duet-gap { fill: none; stroke: var(--ink-faint); stroke-width: 1.4; }
+.duet-readout { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 3px 14px; min-height: 44px; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--line); }
+.duet-readout-title strong, .duet-readout-title small { display: block; line-height: 1.45; }
+.duet-readout-title strong { font-size: 12px; font-variant-numeric: tabular-nums; }
+.duet-readout-title small { color: var(--ink-faint); font-size: 10px; }
+.duet-measures { display: flex; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
+.duet-measures :is(button, span.duet-tone-0, span.duet-tone-1) { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; border: 0; border-radius: 5px; padding: 3px 5px; background: none; color: var(--duet-tone); font: 600 11px var(--mono); }
+.duet-measures button:hover { background: var(--surface-soft); cursor: pointer; }
+.duet-overlap { display: flex; flex-wrap: wrap; gap: 7px 20px; align-items: center; justify-content: space-between; padding: 14px 3px 10px; border-bottom: 1px solid var(--line); }
+.duet-overlap h3 { font-size: 17px; }
+.duet-overlap p strong { color: var(--ink); }
+.duet-overlap button { min-height: 36px; padding: 6px 0; border: 0; background: none; color: var(--forest); font: 650 12px var(--sans); cursor: pointer; }
+.duet-overlap button:hover { text-decoration: underline; }
+.duet-overlap button span { display: inline-block; margin-inline-start: 7px; font-weight: 400; }
+.duet-caption { margin: -3px 3px 0; font-size: 11px; }
+
+@media (max-width: 1150px) {
+  .duet-choice { grid-template-columns: 1fr; }
+  .duet-choice input { width: calc(100% - 15px); margin-left: 15px; min-height: 31px; }
+}
+@media (max-width: 700px) {
+  .duet { grid-template-columns: 1fr; gap: 12px; }
+  .duet-controls, .duet-graphs { gap: 8px; }
+  .duet-graphs { grid-template-columns: 1fr; }
+  .duet-overlap { gap: 4px; }
+}

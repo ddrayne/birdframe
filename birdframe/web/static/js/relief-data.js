@@ -39,6 +39,15 @@ export function positions(days, bird = '', align = 'clock', richness = false) {
   return {rows, cols, maximum, best, total, bird, richness, align};
 }
 
+// Keep an older selected day in view when changing the atlas period.
+// Near either edge, fill the remaining space with available dates.
+export function atlasWindow(days, period, around) {
+  const centre = around ? days.findIndex(d => d.day === around) : -1;
+  if (centre < 0) return days.slice(-period);
+  const start = Math.max(0, Math.min(centre - Math.floor(period / 2), days.length - period));
+  return days.slice(start, start + period);
+}
+
 export function pickCell(model, date, q) {
   const row = model.rows.find(r => r.d.day === date);
   return row?.cells.find(c => c && c.q === q) || row?.peak || model.best ||

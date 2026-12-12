@@ -1,0 +1,92 @@
+/* Shared navigation, chart controls and the listening year's readout. */
+:root {
+  --page:#f8f7f2; --ink:#122d37; --ink-soft:#455e65; --ink-faint:#586c72;
+  --line:#d5dedd; --forest:#12645f; --forest-bright:#046860; --forest-soft:#d9ede7;
+}
+:root[data-theme=night] {
+  --page:#091921; --surface:#11252f; --surface-soft:#142e39; --surface-strong:#21404a;
+  --ink:#f5f5ef; --ink-soft:#bfd1d5; --ink-faint:#9cb5bd; --line:#28434d;
+  --forest:#85e1ce; --forest-bright:#a5eddb; --forest-soft:#16413f;
+  --accent:#ffbc7d; --gold:#ffd098;
+}
+.header-inner { max-width:1620px; min-height:60px; }
+.brand-bird { width:36px; height:36px; }
+.brand strong { font-size:26px; }
+.primary-nav a.active { font-weight:650; }
+.primary-nav a.active::after { background:var(--forest); }
+#app:has(.almanac) { padding-top:16px; }
+.year-heading { display:flex; align-items:center; gap:clamp(16px,2vw,32px); }
+.year-heading h1 { font-size:clamp(30px,2.65vw,44px); }
+.almanac .obs-head { margin-bottom:16px; flex-wrap:nowrap; }
+.almanac #obsRange { display:grid; margin:0; font-size:13px; gap:3px; white-space:normal; line-height:1.35; font-variant-numeric:tabular-nums; }
+#obsRange b { font-weight:650; color:var(--ink); }
+.year-heading #obsRange { padding-left:clamp(16px,2vw,32px); border-left:1px solid var(--line); }
+#yearHint { font-variant-numeric:tabular-nums; text-align:right; text-wrap:balance; }
+.year-camera button { min-width:36px; }
+@media(min-width:1111px) {
+  .header-inner { padding-inline:clamp(20px,3.5vw,60px); }
+}
+@media(max-width:1240px) {
+  .year-heading { gap:14px; }
+  .year-heading #obsRange { font-size:12px; padding-left:14px; }
+}
+@media(max-width:1100px) {
+  .year-heading h1 { position:absolute; clip-path:inset(100%); overflow:hidden; width:1px; height:1px; }
+  .year-heading #obsRange { padding:0; border:0; }
+}
+@media(max-width:920px) {
+  #app:has(.almanac) { padding-top:10px; }
+  .almanac .obs-head { flex-wrap:wrap; gap:10px; margin-bottom:10px; }
+  .year-focus { display:contents; }
+  .year-stage { display:flex; flex-direction:column; }
+  .year-card { order:1; }
+  .year-evidence { border-top:0; }
+  #yearWheel { min-height:clamp(258px,68vw,455px); }
+}
+@media(max-width:860px) {
+  .year-heading { width:100%; }
+  .year-heading #obsRange { width:100%; display:flex; align-items:center; justify-content:space-between; }
+}
+@media(max-width:760px) {
+  .header-inner { min-height:50px; }
+  .brand strong { font-size:23px; }
+  .brand-bird { width:31px; height:31px; }
+  .mobile-nav .active .nav-icon { background:none; color:var(--forest); }
+  .mobile-nav a.active, .mobile-nav button.active { box-shadow:inset 0 2px var(--forest); }
+  .mobile-nav a,.mobile-nav button { gap:2px; padding-block:5px; }
+  #app:has(.almanac) { padding:10px 10px calc(110px + env(safe-area-inset-bottom)); }
+  .year-stage { scroll-margin-top:60px; }
+  .year-tools { gap:8px; padding:9px 10px 0; }
+  .year-tools #yearHint { max-width:145px; }
+  .year-stories button { padding-block:10px; }
+  .year-evidence { padding:10px 12px; gap:7px 14px; }
+  .year-legend { padding-bottom:8px; }
+  .year-camera button { min-height:36px; }
+}
+@media(max-width:490px) {
+  .year-heading #obsRange { display:grid; justify-items:start; padding:0 5px; }
+  .year-heading #obsRange span:last-child { font-size:14px; }
+  .year-heading #obsRange b { font:500 22px/1.1 var(--sans); letter-spacing:-.04em; margin-right:2px; }
+  #yearBird { max-width:54%; min-width:0; }
+}
+@media(max-width:490px) and (max-height:700px) {
+  #yearWheel { min-height:clamp(235px,41svh,68vw); }
+  .almanac .obs-head { gap:7px; margin-bottom:7px; }
+  .year-stories button { padding-block:8px; }
+}
+
+#yearInsight { display:none; }
+@media(max-width:920px) {
+  #yearHint { display:none; }
+  #yearInsight { display:block; text-align:right; font-size:12px; color:var(--tint); white-space:nowrap;
+    min-width:0; text-overflow:ellipsis; overflow:hidden; line-height:1.4; padding:2px; }
+  #yearInsight b { display:block; font-weight:600; font-size:15px; color:var(--honey); }
+  .year-card,.year-evidence { scroll-margin-top:74px; }
+  .year-viz { position:relative; }
+  .year-stories { padding-right:12px; mask-image:linear-gradient(to left,transparent,#000 14px); }
+  .year-stories button { flex:none; }
+  #yearBird { width:50%; }
+}
+@media(max-width:365px) {
+  #yearInsight, #yearInsight b { font-size:11px; }
+}

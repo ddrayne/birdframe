@@ -1,10 +1,12 @@
 // birdframe service worker — offline shell so the app opens even when the
 // Mac or Pi running it is briefly unreachable. Live data still needs the server.
-const CACHE = 'birdframe-v15';
+const CACHE = 'birdframe-v16';
 const SHELL = ['/', '/icon-192.png', '/manifest.webmanifest',
-  '/static/observatory.css?v=13', '/static/flock.css?v=13', '/static/spectrum.css?v=13',
-  '/static/window.css?v=13', '/static/trends.css?v=13', '/static/library.css?v=13', '/static/studio.css?v=13', '/static/player.css?v=13',
-  '/static/app.css?v=13', '/static/listening.css?v=13', '/static/atlas.css?v=13', '/static/js/app.js?v=13'];
+  '/static/live.css?v=14', '/static/instrument.css?v=14', '/static/v14/js/updates.js',
+  '/static/almanac.css?v=14', '/static/duet.css?v=14',
+  '/static/observatory.css?v=14', '/static/flock.css?v=14', '/static/spectrum.css?v=14',
+  '/static/window.css?v=14', '/static/trends.css?v=14', '/static/library.css?v=14', '/static/studio.css?v=14', '/static/player.css?v=14',
+  '/static/app.css?v=14', '/static/listening.css?v=14', '/static/atlas.css?v=14', '/static/js/app.js?v=14'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -17,15 +19,28 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  // Never cache live API calls — always go to the network.
-  if (url.pathname.startsWith('/api/')) return;
-  // Network-first for the shell, falling back to cache when offline.
-  e.respondWith(
-    fetch(e.request).then(resp => {
-      const copy = resp.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
-      return resp;
-    }).catch(() => caches.match(e.request).then(m => m || caches.match('/')))
-  );
+  const {request} = e;
+  const url = new URL(request.url);
+  // Neither the build check nor live /api data can come from an offline cache.
+  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+      url.searchParams.has('bf-check')) return;
+  const home = url.pathname === '/' && request.mode === 'navigate';
+  if (!home && !url.pathname.startsWith('/static/') &&
+      !['/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png'].includes(url.pathname)) return;
+
+  // Keep one copy of the shell for versioned navigations. Never substitute
+  // HTML for an unavailable JS module, or overwrite good assets with errors.
+  const key = home ? '/' : request;
+  const network = fetch(request, {cache: 'no-cache'});
+  const cache = caches.open(CACHE).catch(() => null);
+  e.waitUntil(network.then(response => {
+    if (response.ok && !response.redirected) {
+      const copy = response.clone();
+      return cache.then(c => c?.put(key, copy));
+    }
+  }).catch(() => {}));
+  e.respondWith(network.catch(async () => {
+    const store = await cache;
+    return await store?.match(key) || Response.error();
+  }));
 });

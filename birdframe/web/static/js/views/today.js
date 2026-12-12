@@ -1,5 +1,5 @@
 import {
-  api, app, esc, attr, num, percent, ago, dateLabel, speciesHref, tierBadge, playButton,
+  api, app, esc, attr, num, percent, ago, dateLabel, speciesHref, playButton,
   artImg, artLightbox, loadJournal, setListening, startPolling, stopPolling, toast, routeIsCurrent,
 } from '../core.js';
 import {speciesRows, portrait} from '../components.js';
@@ -11,11 +11,10 @@ const rise = icon('M3 17h18M5 21h14M6 17a6 6 0 1 1 12 0M12 8V2m-3 3 3-3 3 3M3 11
 const set = icon('M3 17h18M5 21h14M6 17a6 6 0 1 1 12 0M12 8V2m-3 3 3 3 3-3M3 11l1 1m16 0 1-1');
 
 function summary(now, journal) {
-  const birds = now.today_species;
+  const birds = birdsFor(now.today_species, 'solid', '', 'count');
   const total = birds.reduce((sum, b) => sum + b.count, 0);
-  const supported = birds.filter(b => b.tier !== 'tentative').length;
-  return `<a href="#journal/${now.day}" title="Open the day journal"><strong>${num(total)}</strong> Detections</a>
-    <button type="button" data-jump="all" title="${supported} supported, ${birds.length - supported} tentative"><strong>${birds.length}</strong> Species</button>
+  return `<a href="#journal/${now.day}" title="Supported detections · Open the day journal"><strong>${num(total)}</strong> Detections</a>
+    <button type="button" data-jump="solid" title="Show supported species"><strong>${birds.length}</strong> Species</button>
     <a href="#listening/${now.day}"><strong>${birds.filter(b => b.clip_url).length}</strong> Recordings</a>
     ${journal?.sunrise && journal.sunset ? `<div class="solar-pair">
       <span title="Sunrise">${rise}<span>Sunrise</span> ${journal.sunrise}</span>
@@ -42,31 +41,72 @@ function recent(now) {
   }).join('');
 }
 
+// The recorder returns quarter-hour counts, not a waveform. Place each
+// sample at its bin centre and finish at the current bin, leaving future
+// hours empty. Keep the vertical scale linear for the selected species.
+function trace(data, elapsed, journal) {
+  const samples = data.quarters.slice(0,elapsed+1);
+  const y = n => 100 - 100*n/(data.maximum || 1);
+  const points = samples.map(({count},i) => `${i*10+5},${y(count)}`).join(' ');
+  const sun = journal.sunrise && journal.sunset;
+  const start = sun ? minuteOf(journal.sunrise)*2/3 : 0;
+  const end = sun ? minuteOf(journal.sunset)*2/3 : 960;
+  return `<svg viewBox="0 0 960 100" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="pulseWash" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#fff0bc"/><stop offset=".38" stop-color="#86edce"/>
+        <stop offset="1" stop-color="#058686" stop-opacity=".27"/>
+      </linearGradient>
+      <linearGradient id="pulseEdge">
+        <stop stop-color="#8eb8fa"/><stop offset="${start/960}" stop-color="#ffca7b"/>
+        <stop offset=".50" stop-color="#b4ffe2"/><stop offset="${end/960}" stop-color="#e6bfff"/>
+        <stop offset="1" stop-color="#74c2fd"/>
+      </linearGradient>
+      <pattern id="pulseGrid" width="80" height="25" patternUnits="userSpaceOnUse">
+        <path d="M0 25V0H80" stroke="#c3e9e828" fill="none" vector-effect="non-scaling-stroke"/>
+      </pattern>
+    </defs>
+    ${sun ? `<rect x="${start}" width="${end-start}" height="100" fill="#f8dd9420"/>
+      <path d="M${start} 0v100" stroke="#ffbd6b" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+      <path d="M${end} 0v100" stroke="#dfb4ff" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>` : ''}
+    <rect width="960" height="100" fill="url(#pulseGrid)"/>
+    <path d="M5,100 L${points} L${elapsed*10+5},100Z" fill="url(#pulseWash)" opacity=".5"/>
+    <g fill="url(#pulseWash)">${samples.map(({count},i) => count ?
+      `<rect x="${i*10+2}" width="6" y="${y(count)}" height="${100-y(count)}" rx="1.3"/>` : '').join('')}</g>
+    <polyline points="${points}" fill="none" stroke="url(#pulseEdge)" stroke-width="1.65"
+      stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+}
+
 function pulse(host, journal, now) {
   if (!journal) {
-    host.innerHTML = '<p class="muted">Activity is unavailable. Retrying shortly.</p>';
+    host.innerHTML = '<p>Activity is unavailable. Retrying shortly.</p>';
     return;
   }
   const species = journal.species;
   const include = host.querySelector('select')?.value;
-  const selected = species.find(b => b.common_name === include)?.common_name || '';
   const old = host.querySelector('input');
   const chosen = old?.dataset.chosen ? +old.dataset.chosen : null;
-  const position = minuteOf(now.now) / 1440 * 100;
-  const elapsed = Math.min(95, Math.floor(position * .96));
-  host.innerHTML = `<div class="window-heading"><h2>Daily activity</h2>
-    <select aria-label="Filter daily activity by species"><option value="">All species</option>${species.map(b =>
-      `<option ${selected === b.common_name ? 'selected' : ''}>${esc(b.common_name)}</option>`).join('')}</select></div>
+  const position = minuteOf(now.now)/1440 * 100;
+  const elapsed = Math.min(95,Math.floor(minuteOf(now.now)/15));
+  const supported = birdsFor(species,'solid','','count');
+  const options = (rows,label) => rows.length ? `<optgroup label="${label}">${rows.map(b =>
+    `<option ${include === b.common_name ? 'selected' : ''}>${esc(b.common_name)}</option>`).join('')}</optgroup>` : '';
+  host.innerHTML = `<div class="window-heading"><h2>Daily pulse</h2>
+    <select aria-label="Filter daily activity by species"><option value="">All supported</option>
+      ${options(supported,'Supported')}${options(birdsFor(species,'tentative','','count'),'Tentative')}</select></div>
     <div class="pulse-graph">
-      <div class="pulse-bars" aria-hidden="true"></div>
+      <span class="live-scale" style="${position < 50 ? 'right' : 'left'}:0"></span>
+      <div class="live-trace"></div>
       <div class="pulse-now" style="left:${position}%"><span>${esc(now.now.slice(0, 5))}</span></div>
+      <div class="pulse-point"><i></i></div>
       <input type="range" min="0" max="${elapsed}" aria-label="Explore a quarter hour" step="1">
     </div>
     <div class="pulse-time" aria-hidden="true">${['00','04','08','12','16','20','24'].map(t => `<span>${t}</span>`).join('')}</div>
     <div class="pulse-readout"></div>`;
   const select = host.querySelector('select');
   const slider = host.querySelector('input');
-  const bars = host.querySelector('.pulse-bars');
+  const marker = host.querySelector('.pulse-point');
   const output = host.querySelector('.pulse-readout');
   const nowLabel = host.querySelector('.pulse-now span');
   if (position < 6) nowLabel.style.transform = 'none';
@@ -75,37 +115,49 @@ function pulse(host, journal, now) {
   function pick(q, manual) {
     if (manual) slider.dataset.chosen = String(q);
     slider.value = String(q);
-    bars.querySelector('.current')?.classList.remove('current');
-    bars.children[q]?.classList.add('current');
     const point = data.quarters[q];
+    marker.style.left = ((q+.5)/96*100) + '%';
+    marker.style.height = ((point.count/(data.maximum||1))*100) + '%';
     const detail = `${quarterTime(q)}–${quarterTime(q+1)} · ${num(point.count)} ${point.count === 1 ? 'detection' : 'detections'}`;
     slider.setAttribute('aria-valuetext', detail);
+    const tentative = species.some(b => b.common_name === select.value && b.tier === 'tentative');
     const link = '#listening/' + now.day + '?' + new URLSearchParams({q, bird: point.lead || select.value});
-    output.innerHTML = `<div><strong>${data.maximum && q === data.peak ? 'Peak · ' : ''}${detail}</strong>
-      <small>${point.lead ? esc(point.lead) + (point.voices > 1 ? ` and ${point.voices - 1} more` : '') : 'No detections in this interval'}</small></div>
+    output.innerHTML = `<div><strong>${data.maximum && q === data.peak ? '<span class="peak-word">Peak · </span>' : ''}${detail}</strong>
+      <small>${tentative ? 'Tentative · ' : ''}${point.lead ? esc(point.lead) + (point.voices > 1 ? ` and ${point.voices - 1} more` : '') : 'No detections in this interval'}</small></div>
       <a class="report-link" href="${attr(link)}">Explore <span>↗</span></a>`;
   }
   function draw(q) {
-    data = activity(species, select.value);
-    bars.innerHTML = data.quarters.map(({count}, i) =>
-      `<i class="${i > elapsed ? 'future' : count ? 'heard' : ''}" style="height:${count ? 100 * count / data.maximum : 0}%"></i>`).join('');
+    data = activity(select.value ? species : supported, select.value);
+    host.querySelector('.live-scale').textContent = data.maximum ? num(data.maximum) + ' peak / 15 min' : 'No detections yet';
+    host.querySelector('.live-trace').innerHTML = trace(data,elapsed,journal);
     delete slider.dataset.chosen;
-    pick(Math.min(q ?? data.peak, elapsed), q != null);
+    pick(Math.min(q ?? (data.maximum ? data.peak : elapsed), elapsed), q != null);
   }
   draw(chosen);
   select.onchange = () => draw(null);
   // Keep positions on a full 24-hour scale even while only part of today is selectable.
   slider.style.width = ((elapsed + 1) / 96 * 100) + '%';
   slider.oninput = () => pick(+slider.value, true);
-  slider.onpointerleave = () => {
-    const q = Number(slider.dataset.chosen ?? data.peak);
-    if (+slider.value !== q) pick(q, false);
+  // Native range thumbs inset their endpoints. Map pointer coordinates to
+  // the plot itself, while leaving keyboard and assistive input on the range.
+  const graph = host.querySelector('.pulse-graph');
+  function scrub(event, manual) {
+    const rect = graph.getBoundingClientRect();
+    const q = Math.max(0, Math.min(elapsed, Math.floor((event.clientX-rect.left)*96/rect.width)));
+    if (manual || +slider.value !== q) pick(q, manual);
+  }
+  graph.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    graph.setPointerCapture(event.pointerId);
+    slider.focus({preventScroll:true});
+    scrub(event, true);
   };
-  slider.onpointerup = () => pick(+slider.value, true);
-  slider.onpointermove = event => {
-    if (event.pointerType !== 'mouse' || event.buttons) return;
-    const rect = slider.getBoundingClientRect();
-    const q = Math.max(0, Math.min(elapsed, Math.floor((event.clientX - rect.left) * (elapsed+1) / rect.width)));
+  graph.onpointermove = event => {
+    if (graph.hasPointerCapture(event.pointerId)) scrub(event,true);
+    else if (event.pointerType === 'mouse') scrub(event,false);
+  };
+  graph.onpointerleave = () => {
+    const q = Number(slider.dataset.chosen ?? (data.maximum ? data.peak : elapsed));
     if (+slider.value !== q) pick(q, false);
   };
 }
@@ -188,13 +240,13 @@ function atlasPreview(journal) {
 }
 
 function fieldNotes(now, journal) {
-  const first = [...now.today_species].sort((a,b) => a.first_heard.localeCompare(b.first_heard))[0];
+  const first = birdsFor(now.today_species, 'solid', '', 'count').sort((a,b) => a.first_heard.localeCompare(b.first_heard))[0];
   const leading = birdsFor(now.today_species, 'solid', '', 'count')[0];
   const names = now.new_today || [];
   const line = (label, name, value) => `<div><small>${label}</small>
     <a href="${speciesHref(name)}">${esc(name)}</a> <span>${esc(value)}</span></div>`;
   if (!first) return '<p class="muted">The first voices of the day will appear here.</p>';
-  return (first ? line('First detection', first.common_name, first.first_heard) : '') +
+  return (first ? line('First supported', first.common_name, first.first_heard) : '') +
     (journal?.first_voice ? line('First sustained song', journal.first_voice.common_name, journal.first_voice.at) : '') +
     (leading ? line('Most heard', leading.common_name, num(leading.count)) : '') +
     (names.length ? `<div><small>New to the life list</small>${names.map(n =>
@@ -208,33 +260,31 @@ export async function renderToday(token) {
   const day = now.day;
   const stamp = dateLabel(day).replace(',', '').replace(/ \d{4}$/, '');
   let journal = null;
-  let filter = 'all', busy = false, lastSummary = 0, summaryCursor;
+  let filter = 'solid', busy = false, lastSummary = 0, summaryCursor;
   const defaultStory = () => {
     const leader = birdsFor(now.today_species, 'solid', '', 'count')[0];
-    return leader ? `${leader.common_name} leads today’s chorus with ${num(leader.count)} detections.` :
+    return leader ? `${leader.common_name} leads today with ${num(leader.count)} detections.` :
       'Waiting for the first well-supported identification today.';
   };
-  app.innerHTML = `<article class="page window-page">
-    <header class="window-cover" id="todayHero">
-      <div class="cover-copy">
-        <div class="cover-date">Edinburgh <i></i> ${esc(stamp)}</div>
-        <h1>Today’s chorus</h1>
-        <p id="dailyStory">${esc(defaultStory())}</p>
-        <div class="cover-actions"><a href="#listening/${day}">${sound} Listen back</a>
-          <a href="#atlas">3D atlas <span>↗</span></a></div>
+  app.innerHTML = `<article class="page window-page live-page">
+    <header id="todayHero">
+      <div class="live-date">
+        <h1><span id="liveStatus"></span><time id="recorderClock"></time></h1>
+        <a href="#journal/${day}" title="Open the day journal">${esc(stamp)} ↗</a>
       </div>
+      <div id="windowCounts" class="live-stats"></div>
     </header>
-    <div id="windowCounts" class="window-counts"></div>
-    <div class="window-grid">
-      <section id="pulse" class="pulse"><h2>Daily activity</h2></section>
+    <div class="live-main">
+      <section id="pulse" class="pulse"><h2>Daily pulse</h2></section>
       <section class="latest">
         <div class="window-heading"><h2>Last heard</h2><time id="lastAgo"></time></div>
         <div id="recentCalls"></div>
+        <a class="live-replay report-link" href="#listening/${day}">${sound} Listen back ↗</a>
       </section>
     </div>
     <div class="window-grid below">
       <section class="window-edition" id="edition"></section>
-      <section class="window-notes"><h2>Field notes</h2><div id="moments"></div>
+      <section class="window-notes"><h2>Field notes</h2><p id="dailyStory"></p><div id="moments"></div>
         <a class="ridge-link" id="atlasPreview" href="#atlas?day=${day}"><strong>3D atlas ↗</strong></a></section>
     </div>
     <section class="today-birds">
@@ -256,7 +306,12 @@ export async function renderToday(token) {
   const el = id => app.querySelector('#' + id);
   const updateList = () => {
     const rows = birdsFor(now.today_species, filter, el('birdSearch').value, el('birdOrder').value);
-    el('todaySpecies').innerHTML = speciesRows(rows, {showReasons: true});
+    const render = birds => speciesRows(birds, {showReasons: true});
+    const supported = rows.filter(b => b.tier !== 'tentative');
+    const tentative = rows.filter(b => b.tier === 'tentative');
+    el('todaySpecies').innerHTML = supported.length && tentative.length
+      ? render(supported) + '<h3 class="live-doubtful">Tentative matches</h3>' + render(tentative)
+      : render(rows);
   };
   function tiers() {
     const all = now.today_species.length, tentative = now.today_species.filter(b => b.tier === 'tentative').length;
@@ -268,8 +323,14 @@ export async function renderToday(token) {
     el('moments').innerHTML = fieldNotes(now, journal);
     if (!el('dailyStory').dataset.narrated) el('dailyStory').textContent = defaultStory();
   }
+  function health(ok, label) {
+    setListening(ok, label);
+    el('liveStatus').textContent = ok ? 'Recorder' : label;
+    el('liveStatus').classList.toggle('offline', !ok);
+    el('recorderClock').textContent = now.now;
+  }
   function live(changed) {
-    setListening(now.listening === true, now.listening ? 'Listening' : now.listener_state || 'Status unknown');
+    health(now.listening === true, now.listening ? 'Listening' : now.listener_state || 'Status unknown');
     el('lastAgo').textContent = now.latest ? ago(now.latest.seconds_ago) : '';
     if (!changed) return;
     updateSummary();
@@ -313,7 +374,7 @@ export async function renderToday(token) {
       const since = Date.now() - lastSummary;
       if (since >= 60000 || ((!journal || summaryCursor !== now.raw_cursor) && since >= 15000)) await refreshJournal();
     } catch {
-      if (routeIsCurrent(token)) setListening(false, 'Offline · saved view');
+      if (routeIsCurrent(token)) health(false, 'Offline');
     } finally { busy = false; }
   }
 
@@ -335,7 +396,7 @@ export async function renderToday(token) {
   el('birdOrder').onchange = el('birdSearch').oninput = updateList;
   el('windowCounts').onclick = event => {
     if (!event.target.closest('[data-jump]')) return;
-    filter = 'all';
+    filter = event.target.closest('[data-jump]').dataset.jump;
     el('birdSearch').value = '';
     tiers();
     updateList();

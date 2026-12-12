@@ -1,6 +1,6 @@
 import {app, attr, esc, num, dateLabel, cachedApi, routeIsCurrent, playButton, speciesHref} from '../core.js';
 import {portrait} from '../components.js';
-import {clockLabel, positions, pickCell, leaders, abbreviated, busiestPair} from '../relief-data.js';
+import {clockLabel, positions, pickCell, leaders, abbreviated, busiestPair, atlasWindow} from '../relief-data.js';
 import {flockData} from '../flock-data.js';
 import {calendarMap} from '../calendar-map.js';
 
@@ -45,12 +45,18 @@ function halfHour(record) {
     ${trace(record.slots,Math.max(...record.slots),pair)}</div>`;
 }
 const choice = (id, label, options) => `<label>${label}<select id="${id}">${options}</select></label>`;
+export function atlasTabs(year){
+  const buttons=views.map(([id,title,path]) =>
+    `<button type="button" data-view="${id}">${glyph(path)}${title}</button>`).join('');
+  return `<div class="obs-tabs" aria-label="Visualisation">
+    <a href="#almanac" ${year?'aria-current="page"':''}>${glyph('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 3v9l6 6')}Year wheel</a>
+    ${buttons}</div>`;
+}
 function page() {
   return `<article class="page observatory">
     <header class="obs-head">
       <div><h1>Chorus atlas</h1><p id="obsRange"></p></div>
-      <div class="obs-tabs" aria-label="Visualisation">${views.map(([id,title,path]) =>
-        `<button type="button" data-view="${id}">${glyph(path)}${title}</button>`).join('')}</div>
+      ${atlasTabs(false)}
     </header>
     <div class="obs-desk">
       <div class="obs-filters">
@@ -109,6 +115,7 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
   let data=[], days=[], flock=[], model, cell, chart, ticket=0, audioTimer, timer, pose, active=true;
   let loading=false, audioKey='', audioGeneration=0, loadedAt=0;
   let selectedDate=params.get('day'),selectedQuarter=params.has('q') ? +params.get('q') : null;
+  let around=params.get('around');
   const alive = () => active && routeIsCurrent(token);
   const cleanup = new AbortController();
   app.innerHTML=page();
@@ -123,10 +130,15 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
     const q=new URLSearchParams();
     if(mode!=='land')q.set('view',mode);
     if(period!==28)q.set('days',period);
+    if(around)q.set('around',around);
     if(mode!=='species' && align!=='clock')q.set('align',align);
     if(bird)q.set('bird',bird);
     if(richness)q.set('metric','richness');
     if(cell){q.set('day',cell.day);q.set('q',cell.q);}
+    const year=new URLSearchParams();
+    if(bird)year.set('bird',bird);
+    if(cell){year.set('day',cell.day);year.set('q',cell.q);}
+    qs('.obs-tabs a').href='#almanac?'+year;
     history.replaceState(null,'','#atlas?'+q);
   }
   function stop() {
@@ -284,6 +296,12 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
     id('Date').max=days.length-1;
     id('Days').value=period;
     id('Range').textContent=`${dateSpan(days)}   ·   ${flock.length} species   ·   ${num(flock.reduce((a,s)=>a+s.total,0))} detections`;
+    if(around){
+      const latest=document.createElement('a');
+      latest.href='#atlas';
+      latest.textContent='Latest dates ↗';
+      id('Range').append('  ·  ',latest);
+    }
     id('Align').parentNode.hidden=id('Measure').parentNode.hidden=orbit;
     qs('.obs-scrub').hidden=orbit;
     qs('.obs-camera').hidden=mode==='flat';
@@ -342,20 +360,21 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
     if(loading)return;
     stop();loading=true;
     if(!model)desk.inert=true;
-    waiting(true,'Reading the last '+n+' days…');
+    waiting(true,around?'Opening the selected dates…':'Reading the last '+n+' days…');
     id('Days').disabled=true;
     try {
       if(data.length<n || Date.now()-loadedAt>90000){
-        const result=await cachedApi('/api/atlas?days='+n,60000);
+        const result=await cachedApi(around?'/api/almanac':'/api/atlas?days='+n,60000);
         if(!alive())return;
         if(!result.days?.length)throw new Error('No dates returned.');
         data=result.days;
+        if(around && !data.some(d=>d.day===around))around=null;
         loadedAt=Date.now();
       }
       period=n;
-      days=data.slice(-n);
+      days=atlasWindow(data,n,around);
       flock=flockData(days);
-      await redraw(first?selectedDate:null,first?selectedQuarter:null);
+      await redraw(first?selectedDate:around?cell?.day:null,first?selectedQuarter:around?cell?.q:null);
     } catch(error) {
       if(!alive())return;
       if(!days.length)throw error;

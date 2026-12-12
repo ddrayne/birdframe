@@ -1,0 +1,216 @@
+/* The recorder's calendar and discoveries. */
+.obs-tabs a { display:flex; gap:8px; padding:10px 14px; font:550 14px/1.4 var(--sans); color:var(--ink); align-items:center; border-radius:9px; white-space:nowrap; text-decoration:none; }
+.obs-tabs a[aria-current] { color:var(--page); background:var(--ink); }
+.obs-tabs a:not([aria-current]):hover { background:var(--surface-strong); }
+.obs-tabs button { white-space:nowrap; }
+.obs-tabs button,.obs-tabs a { padding-inline:12px; }
+.year-stage,.year-month {
+  --tint:#abc8c9; --honey:#ffcf8c; --rule:#d2fffa24;
+  color-scheme:dark; color:#eef6f2; background:#0d252a;
+  border:1px solid var(--rule); border-radius:18px; overflow:hidden;
+}
+.year-stage, #yearDuet { scroll-margin-top:85px; }
+.year-stage :focus-visible,.year-month :focus-visible { outline:2px solid var(--honey); outline-offset:-2px; border-radius:6px; }
+.year-stage button, .year-calendar button { padding:0; }
+.year-stage a { color:var(--honey); }
+.year-stage button:hover, .year-stage a:hover,.year-help summary:hover,.year-voice:hover span { text-decoration:underline; text-underline-offset:3px; }
+.year-stories,.year-legend,.year-camera,.year-byline,.year-actions,.year-title,.year-key,.year-tools,.year-help,
+.year-section-heading,.year-section-heading>div,.year-voice,#yearClip,#yearMonthTitle,.year-evidence label { display:flex; align-items:center; }
+.year-stories { position:relative; padding:0 14px; gap:clamp(0px,1.2vw,28px); overflow-x:auto; scrollbar-width:thin; scrollbar-color:#236066 transparent; border-bottom:1px solid var(--rule); background:#102d31; }
+.year-stories button { flex:1; font:500 14px/1.4 var(--sans); padding:15px 8px; white-space:nowrap; border-radius:0; }
+.almanac .year-stories button[aria-pressed=true] { color:var(--honey); box-shadow:inset 0 -2px var(--honey); }
+.year-stories button span { margin-right:7px; color:#90b9ba; font:11px var(--sans); letter-spacing:.05em; }
+.year-focus { display:grid; grid-template-columns:minmax(0,1fr) clamp(340px,29vw,432px); }
+.year-viz { min-width:0; background:radial-gradient(ellipse at 50% 51%,#175361,#0d333d 50%,#061d26 81%); display:flex; flex-direction:column; }
+.year-tools,.year-legend { padding:12px 18px; flex-shrink:0; color:var(--tint); font-size:12px; gap:15px; }
+.year-tools { justify-content:space-between; padding-bottom:0; }
+#yearWheel { flex:auto; position:relative; min-height:clamp(350px,48vh,690px); }
+.year-error { padding:30px; color:var(--honey); }
+#yearBird,#yearMonth { cursor:pointer; font:500 14px var(--sans); color:inherit; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+#yearBird { color:#edfbf8; border-color:#b9ebe340; width:min(218px,60%); background:#123238; }
+.year-legend { padding-top:0; }
+.year-legend span,.year-key span { display:inline-flex; align-items:center; gap:6px; }
+.year-legend i { width:16px; height:2px; background:var(--honey); border-radius:4px; }
+.year-legend span:nth-child(2) i { background:#d6baff; }
+.year-scale i { width:clamp(40px,6vw,121px); height:6px; background:linear-gradient(90deg,#145467,#27a4a4,#87e0c4,#f3e2a0,#ff974e,#ffe4ae); }
+.year-camera { margin-left:auto; border:1px solid var(--rule); border-radius:9px; color:#e9f5ed; }
+.year-camera button { width:36px; height:35px; font-size:19px; }
+.year-camera button:hover,.year-byline button:hover { background-color:#eeffff1a; }
+.year-card { padding:clamp(18px,1.7vw,30px); background:linear-gradient(160deg,#14363a,#10262c); border-left:1px solid var(--rule); min-width:0; }
+.year-byline { color:var(--honey); font:600 11px/1.3 var(--sans); letter-spacing:.12em; text-transform:uppercase; justify-content:space-between; }
+.year-byline button { font-size:18px; width:36px; height:32px; border-radius:20px; }
+.year-title { justify-content:space-between; gap:10px; margin:12px 0; }
+.year-title h2,.year-section-heading h2,.year-calendar h3 { font:400 clamp(28px,2.45vw,40px)/1.07 var(--serif); letter-spacing:-.035em; margin:0; text-wrap:balance; }
+.year-title .bird-portrait { width:52px; height:52px; }
+.year-figure { display:flex; gap:12px; align-items:center; font-size:13px; line-height:1.4; color:#c6dad9; font-variant-numeric:tabular-nums; }
+.year-figure strong { color:var(--honey); white-space:nowrap; font:400 clamp(32px,3.2vw,53px)/1.12 var(--serif); letter-spacing:-.035em; }
+#yearPlot { margin:17px 0 10px; }
+#yearPlot svg { display:block; width:100%; height:auto; max-height:132px; stroke:none; fill:none; stroke-width:1; stroke-linecap:butt; }
+.year-key { font-size:11px; margin-top:6px; color:#bee0dd; gap:12px; flex-wrap:wrap; }
+.year-key i { width:7px; height:7px; border-radius:4px; }
+.year-key button { margin-left:auto; font-size:12px; }
+.year-card p,.year-ref { font-size:14px; line-height:1.5; margin:13px 0; text-wrap:pretty; }
+.year-ref { color:#bad6d2; font-size:13px; }
+.year-ref a { color:var(--honey); margin-left:4px; white-space:normal; }
+.year-actions { flex-wrap:wrap; gap:8px 18px; margin:10px 0; color:var(--honey); font:550 13px/1.4 var(--sans); }
+.year-actions button,.year-card details button { font:inherit; }
+.year-card details { font-size:12px; color:#b2cecf; }
+.year-card details button { color:var(--honey)!important; }
+.year-card details p { font-size:13px; }
+.year-card summary,.year-help summary { cursor:pointer; }
+.year-evidence { background:#102d31; display:grid; align-items:center; grid-template-columns: minmax(210px,1.12fr) 1fr 1fr auto auto; gap:clamp(14px,1.8vw,29px); padding:14px 20px; border-top:1px solid var(--rule); }
+#yearPoint strong { font-weight:550; font-size:15px; }
+#yearPoint span,#yearClip { font-size:12px; color:var(--tint); display:block; }
+.year-evidence label { gap:12px; min-width:0; font-size:13px; }
+.year-evidence input[type=range] { padding:0; accent-color:var(--honey); width:100%; min-width:0; height:32px; background:transparent; border:0; cursor:pointer; }
+#yearClip { display:flex; gap:9px; line-height:1.35; }
+#yearClip .listen-button { border:1px solid #94c2bb; color:#e0f5f3; white-space:nowrap; background:#1f4849; border-radius:30px; cursor:pointer; padding:9px 13px; font-size:13px; }
+#yearOpen { color:#132927; background:var(--honey); text-align:center; font-size:14px; font-weight:600; padding:10px 16px; border-radius:8px; }
+.year-help { align-items:baseline; justify-content:space-between; font-size:13px; color:var(--ink-soft); gap:14px; margin:13px 1px 36px; }
+.year-help p { margin:0; }
+.year-help details { max-width:65ch; }
+.year-help summary { white-space:nowrap; font-weight:550; color:var(--forest); }
+.year-help details p { margin-top:10px; }
+.year-section-heading { justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+.year-section-heading h2 { font-size:clamp(27px,3vw,43px); }
+.year-section-heading>div { gap:16px; }
+#yearNow { font:550 14px var(--sans); color:var(--forest); }
+#yearNow:hover { text-decoration:underline; }
+.year-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,34%); gap:clamp(24px,3.5vw,60px); }
+.year-month { min-width:0; padding:20px; display:flex; flex-direction:column; }
+#yearMonthTitle { justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:15px; }
+#yearMonthTitle span,.year-sub { color:#b7d5d3; font-size:13px; }
+#yearMonthTitle strong { font-size:16px; font-weight:550; }
+.year-map { position:relative; min-height:315px; flex:1; }
+#yearHeat { width:100%; height:100%; position:absolute; inset:0; display:block; cursor:crosshair; }
+.year-map output { font-size:12px; color:var(--honey); background:#04161bef; border:1px solid var(--rule); padding:6px; border-radius:6px; position:absolute; pointer-events:none; }
+.year-sub { margin:6px 0 18px; }
+.year-calendar h3 { font-size:clamp(24px,2vw,31px); }
+#yearPlace { border-top:1px solid var(--rule); padding-top:15px; }
+#yearPlace:empty { display:none; }
+#yearPlace h3 { font-size:23px; }
+#yearPlace .year-ref { margin:7px 0 0; font-size:14px; }
+.year-detail .year-byline { color:var(--forest); margin:7px 0 10px; }
+.year-detail p { margin:6px 0 13px; font-size:13px; line-height:1.45; color:var(--ink-soft); }
+.year-detail .year-voice { justify-content:space-between; width:100%; padding:11px 0; border-top:1px solid var(--line); border-radius:0; gap:14px; text-align:left; font-size:14px; }
+.year-voice b { font-size:12px; font-weight:500; color:var(--forest); white-space:nowrap; }
+#yearRecurring { margin-top:22px; }
+@media(min-width:921px) and (max-height:840px) {
+  .year-stories button { padding-block:10px; font-size:13px; }
+  .year-card { padding:12px 19px; }
+  .year-card p { font-size:13px; margin:9px 0; }
+  .year-title { margin:6px 0; }
+  .year-title h2 { font-size:27px; }
+  .year-figure strong { font-size:36px; }
+  .year-title .bird-portrait { width:38px; height:38px; }
+  #yearPlot { margin:10px 0; }
+  #yearPlot svg { max-height:94px; }
+  .year-ref { margin:8px 0; font-size:12px; }
+  .year-tools { padding-top:9px; }
+  .year-evidence { padding-block:9px; }
+  #yearWheel { min-height:clamp(310px,100vh - 363px,470px); }
+  .year-legend { padding-bottom:8px; }
+}
+@media(min-width:861px) and (max-width:1240px) {
+  .obs-head h1 { display:block; font-size:34px; }
+  #obsRange { display:block; margin:4px 0 0; white-space:normal; max-width:430px; }
+  .obs-tabs button,.obs-tabs a { font-size:13px; gap:5px; padding:9px 8px; }
+  .obs-head { flex-wrap:nowrap; }
+  .year-stories button { font-size:13px; }
+  .year-stories button span { display:none; }
+  .year-card { padding:16px; }
+  #yearClip span { display:none; }
+}
+@media(max-width:1050px) {
+  .obs-tabs a { font-size:13px; padding:9px; }
+  .obs-tabs button,.obs-tabs a { gap:5px; padding-inline:8px; }
+  .year-legend { gap:10px; }
+}
+@media(max-width:920px) {
+  .year-focus,.year-grid { grid-template-columns:100%; }
+  .year-card { border-top:1px solid var(--rule); border-left:0; }
+  .year-evidence { grid-template-columns:1fr 1fr; gap:10px 20px; }
+  .year-evidence label { grid-row:2; }
+  #yearClip span { display:block; }
+  #yearClip { grid-column:1; }
+  #yearPoint { grid-column:1/-1; }
+  #yearPoint span { display:inline; margin-left:12px; }
+  .year-help { align-items:start; flex-direction:column; margin-bottom:24px; gap:6px; }
+  .year-title h2 { font-size:31px; }
+  #yearWheel { min-height:clamp(300px,62vw,470px); }
+  .year-stage { scroll-margin-top:70px; }
+  .year-stories { gap:8px; }
+  .year-stories button { font-size:13px; padding:12px 8px; }
+  .year-card { padding:16px 22px 19px; }
+  .year-viz { border-bottom:1px solid var(--rule); }
+}
+@media(max-width:860px) {
+  .obs-tabs a { flex:1; justify-content:center; }
+}
+@media(max-width:680px) {
+  .obs-tabs button,.obs-tabs a { font-size:12px; padding:10px 5px; justify-content:center; }
+  .obs-tabs svg { display:none; }
+  .year-tools { padding:12px 12px 0; }
+  .year-tools span { text-align:right; font-size:11px; max-width:102px; }
+  .year-legend { padding:0 10px 10px; gap:9px; font-size:11px; }
+  .year-camera button { width:32px; height:32px; }
+  .year-scale i { width:36px; }
+  .year-stories { padding:0 5px; }
+  .year-evidence { padding:12px; gap:10px; }
+  #yearPoint span { display:block; margin-left:0; }
+  #yearClip .listen-button { padding-inline:10px; }
+  #yearClip { gap:6px; }
+  #yearClip span { font-size:11px; }
+  .year-detail .year-voice { padding-block:14px; }
+  .year-month { padding:14px; }
+  .year-grid { gap:20px; }
+  .year-map { min-height:268px; }
+  .year-section-heading { margin:18px 0; }
+  .year-stage { border-radius:14px; }
+  .year-byline button { width:40px; height:38px; }
+  .year-evidence label { gap:5px; }
+  .year-card { padding:12px 16px 17px; }
+}
+@media(max-width:430px) {
+  .obs-tabs { gap:1px; padding:3px; }
+  .obs-tabs a,.obs-tabs button { padding-inline:3px; }
+  .year-scale { display:none!important; }
+  #yearOpen { font-size:13px; padding-inline:9px; }
+  #obsRange { white-space:normal; font-size:12px; }
+}
+@media(max-width:365px) {
+  .obs-tabs a,.obs-tabs button { font-size:11px; padding-inline:2px; }
+  #yearClip span { display:none; }
+}
+
+#yearIndexTable { margin-top:44px; scroll-margin-top:90px; }
+#yearIndexTable .year-section-heading>div { gap:8px; flex-wrap:wrap; }
+#yearIndexTable :is(input,select) { min-width:0; width:auto; max-width:100%; padding:9px; border:1px solid var(--line); font-size:14px; border-radius:7px; color:var(--ink); background:var(--surface); }
+#yearIndexTable p,.index-foot { color:var(--ink-soft); font-size:13px; max-width:100ch; line-height:1.5; }
+.index-wrap { max-width:100%; overflow:auto; max-height:70vh; scrollbar-width:thin; }
+.index-wrap table { border-collapse:separate; border-spacing:0; font:14px/1.3 var(--sans); font-variant-numeric:tabular-nums; width:100%; white-space:nowrap; }
+.index-wrap th,.index-wrap td { text-align:center; border-bottom:1px solid var(--line); padding:7px 5px; font-size:13px; }
+.index-wrap thead th { color:var(--ink-soft); font-weight:600; background:var(--surface); position:sticky; top:0; z-index:2; padding:10px 6px; }
+.index-wrap th:first-child { text-align:left; position:sticky; left:0; z-index:1; background:var(--page); }
+.index-wrap thead th:first-child { background:var(--surface); z-index:3; }
+.index-wrap td:last-child { text-align:right; }
+.index-wrap td { padding-inline:3px; }
+.index-wrap th>div { display:flex; align-items:center; gap:12px; }
+.index-wrap button { padding:0; }
+.index-wrap th [data-focus] { font:550 14px var(--sans); text-align:left; }
+.index-wrap th [data-focus]:hover { text-decoration:underline; }
+.index-wrap small { font:400 12px/1.4 var(--sans); display:block; color:var(--ink-soft); margin-top:2px; }
+.index-wrap tbody small { font:italic 14px var(--serif); }
+.index-wrap .bird-portrait { width:36px; height:36px; font-size:13px; }
+.observatory .index-wrap tbody td [data-focus] { background:color-mix(in srgb, var(--forest) calc(var(--share) * .36), var(--surface)); width:100%; min-width:42px; padding:10px 8px; font-size:13px; border-radius:5px; }
+.index-wrap tbody td [data-focus]:hover { box-shadow:0 0 0 1px var(--forest); }
+.index-foot { display:flex; gap:12px; align-items:center; margin:14px 0; }
+.index-foot button { font-weight:600; text-decoration:underline; }
+@media(max-width:680px) {
+  .index-wrap th>div { gap:6px; }
+  .index-wrap .bird-portrait { display:none; }
+  .index-wrap th [data-focus] { max-width:130px; font-size:13px; white-space:normal; }
+  .index-wrap th small { font-size:11px; }
+  #yearIndexTable .year-section-heading>div { flex-wrap:nowrap; max-width:100%; }
+  #yearIndexTable :is(input,select) { width:50%; }
+}

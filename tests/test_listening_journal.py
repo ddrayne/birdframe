@@ -99,6 +99,55 @@ def test_daily_evidence_is_dated_and_atlas_preserves_holes(tmp_path):
     assert client.get("/api/journal/invalid").status_code == 400
 
 
+def test_almanac_matches_atlas_and_refreshes_after_a_species_is_blocked(tmp_path):
+    db = Store(tmp_path / "birds.db")
+    start = NOW - timedelta(days=2)
+    db.add_detection(Detection(start, SCI, ROBIN, .95))
+    db.add_detection(Detection(start, SCI, ROBIN, .60))
+    db.add_detection(Detection(start, "Gavia immer", "Common Loon", .99))
+    config = SimpleNamespace(min_species_confidence=.8, blocked_species=[], save=lambda: None)
+    client = TestClient(create_app(AppContext(db, None, None, now=lambda: NOW, config=config,
+                                           geo_lookup={SCI: .7, "Gavia immer": .05})))
+
+    response = client.get("/api/almanac")
+    data = response.json()
+    assert response.headers["Cache-Control"] == "no-store"
+    assert {key: data[key] for key in ("today", "local_time", "place")} == {
+        "today": "2026-12-11", "local_time": "10:00", "place": "Edinburgh"}
+    dates = data["days"]
+    assert [entry["day"] for entry in dates] == ["2026-12-09", "2026-12-10", "2026-12-11"]
+    assert not dates[1]["species"] and dates[1]["coverage"]["seconds"] is None
+    assert dates[0]["species"][0]["count"] == 1
+    atlas = client.get("/api/atlas?days=3").json()["days"]
+    assert [{k: entry[k] for k in summary} for entry, summary in zip(dates, atlas)] == atlas
+    assert all(isinstance(entry["utc_offset_minutes"], int) for entry in dates)
+    assert "Common Loon" not in response.text and "clip_url" not in response.text
+
+    assert client.post("/api/block", json={"name": ROBIN}).json()["removed_detections"] == 2
+    assert client.get("/api/almanac").json()["days"][0]["species"] == []
+
+
+def test_almanac_bounds_history_and_returns_only_a_coarse_place(tmp_path):
+    db = Store(tmp_path / "birds.db")
+    config = SimpleNamespace(latitude=89.87, longitude=11.23, place_name="Private address")
+    client = TestClient(create_app(AppContext(db, None, None, now=lambda: NOW, config=config,
+                                           geo_lookup={SCI: .7})))
+    empty = client.get("/api/almanac").json()
+    assert len(empty["days"]) == 1 and empty["days"][0]["day"] == empty["today"]
+    assert empty["days"][0]["dawn"] is None and empty["days"][0]["dusk"] is None
+
+    db.add_detection(Detection(NOW - timedelta(days=400), SCI, ROBIN, .99))
+    db.add_detection(Detection(NOW, SCI, ROBIN, .95))
+    response = client.get("/api/almanac")
+    data = response.json()
+    assert set(data) == {"days", "today", "local_time", "place"}
+    assert data["place"] == "Local station"
+    assert not any(value in response.text for value in ("latitude", "longitude", "Private address"))
+    expected = [(NOW.date() - timedelta(days=offset)).isoformat() for offset in reversed(range(366))]
+    assert [entry["day"] for entry in data["days"]] == expected
+    assert not data["days"][0]["species"] and data["days"][-1]["species"][0]["count"] == 1
+
+
 def test_archive_receipts_resist_late_poll(tmp_path):
     db = Store(tmp_path / "birds.db")
     image_id = db.add_image(NOW, "img", "style", "prompt", [ROBIN])
@@ -166,6 +215,12 @@ def test_local_listening_coverage_uses_real_elapsed_time_across_clock_changes(tm
             db.record_listening(midnight, hours * 3600)
             reading = db.listening_coverage(day)
             assert reading["seconds"] == reading["elapsed_seconds"] == hours * 3600
+        db.add_detection(Detection(datetime(2026, 3, 28, 9), SCI, ROBIN, .95))
+        almanac = {entry["day"]: entry for entry in client_for(db).get("/api/almanac").json()["days"]}
+        spring = almanac["2026-03-29"]
+        assert spring["dawn"] < spring["sunrise"] < spring["sunset"] < spring["dusk"]
+        assert [almanac[day]["utc_offset_minutes"] for day in
+                ("2026-03-28", "2026-03-29", "2026-10-24", "2026-10-25")] == [0, 60, 60, 0]
     finally:
         if old_zone is None:
             del os.environ["TZ"]

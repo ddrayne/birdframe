@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import datetime
 
@@ -131,6 +132,24 @@ def test_index_served(tmp_path):
     assert client.get("/static/js/app.js").status_code == 200
     favicon = client.get("/favicon.ico")
     assert favicon.status_code == 200 and favicon.headers["content-type"] == "image/png"
+
+
+def test_dashboard_release_includes_nested_modules_and_offline_assets(tmp_path):
+    _, _, client = _client(tmp_path)
+    shell = client.get("/?bf-check=1")
+    assert shell.headers["cache-control"] == "no-cache"
+    version = re.search(r'src="/static/js/app.js\?v=(\d+)"', shell.text)[1]
+    prefix = f"/static/v{version}/js/"
+    assert f'"/static/js/":"{prefix}"' in shell.text
+    for module in ("core.js", "views/almanac.js", "views/today.js", "updates.js"):
+        response = client.get(prefix + module)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache"
+        assert "javascript" in response.headers["content-type"]
+    worker = client.get("/sw.js").text
+    for asset in re.findall(r'(?:src|href)="(/static/[^"]+)"', shell.text):
+        assert asset.endswith(f"?v={version}") and asset in worker
+        assert client.get(asset).status_code == 200
 
 
 def test_now_endpoint_reports_latest_and_feed(tmp_path):

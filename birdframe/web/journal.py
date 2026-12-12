@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from birdframe.reliability import GEO_DEFAULT, assess
 from birdframe.rollup import chorus_bounds
-from birdframe.seasons import fold_day, sun_for
+from birdframe.seasons import fold_day, local_zone, sun_for
 
 
 def clock(minutes):
@@ -17,8 +17,9 @@ def clock(minutes):
     return f"{h:02}:{m:02}"
 
 
-def daily_voices(ctx, day, now, floor, *, include_clips=True):
-    sun = sun_for(date.fromisoformat(day), getattr(ctx.config, "latitude", 55.95),
+def daily_voices(ctx, day, now, floor, *, include_clips=True, include_twilight=False):
+    local_date = date.fromisoformat(day)
+    sun = sun_for(local_date, getattr(ctx.config, "latitude", 55.95),
                   getattr(ctx.config, "longitude", -3.19))
     rows, coverage = ctx.store.listening_day_profile(day, now, floor)
     profile = fold_day(day, rows, sun)
@@ -42,12 +43,27 @@ def daily_voices(ctx, day, now, floor, *, include_clips=True):
     species.sort(key=lambda s: (-s["count"], s["common_name"]))
     solid = {s["common_name"] for s in species if s["tier"] != "tentative"}
     morning, _ = chorus_bounds(profile, solid)
-    return {
+    result = {
         "day": day, "captured_at": now.astimezone().isoformat(timespec="seconds"),
         "sunrise": clock(sun.sunrise), "sunset": clock(sun.sunset),
         "first_voice": {"common_name": morning[0], "at": clock(morning[1])} if morning else None,
         "coverage": coverage, "species": species,
     }
+    if include_twilight:
+        offset = local_zone(local_date).utcoffset(None)
+        result.update(dawn=clock(sun.dawn), dusk=clock(sun.dusk),
+                      utc_offset_minutes=int(offset.total_seconds() // 60))
+    return result
+
+
+def atlas_day(ctx, day, now, floor, *, include_twilight=False):
+    result = daily_voices(ctx, day, now, floor, include_clips=False,
+                          include_twilight=include_twilight)
+    result["species"] = [
+        {key: voice[key] for key in ("common_name", "scientific_name", "count", "tier", "quarters")}
+        for voice in result["species"] if voice["tier"] != "tentative"
+    ]
+    return result
 
 
 def journal_day(ctx, day, now, floor):

@@ -25,19 +25,18 @@ gull, curlew, greenfinch and dunnock over the Edinburgh skyline.</em></p>
 Use the magnifying glass or **⌘K** (**Ctrl+K** on Windows or Linux) to
 find birds, dates and pages. The sun and moon switch between day and night.
 The dashboard follows your system appearance until you choose a theme in
-that browser. The Edinburgh cover illustrations are decorative. The actual
-birds heard at the window appear in the activity chart and species list.
+that browser. On phones, **More** opens the complete navigation.
 
-- **Today** combines the day’s story, latest calls, artwork and recordings.
-  Pick a species in Daily activity and move across the chart, tap a bar or
-  use the arrow keys. **Explore** opens the leading voice for that quarter.
+- **Explore** opens on the 3D year wheel with up to 366 dates. The
+  landscape, species clock and heatmap cover up to eight weeks. Old
+  **Today** bookmarks open the wheel too.
+- **Live** shows today's detections, species and recordings. In **Daily
+  pulse**, pick a species and drag along the graph, tap a quarter or use
+  the arrow keys. **Explore** opens the leading voice for that quarter.
   A single call's confidence can differ from the full day's evidence.
 - **Journal** reopens any listening day with its artwork, 15-minute
   soundscape, species-aware hourly rhythm, recordings, discoveries, and full
   roll call.
-- **Atlas** maps up to eight weeks of the chorus in a 3D landscape,
-  a species clock and a heatmap. On phones, **More** opens the complete
-  navigation including Seasons and Patterns.
 - **Seasons** tells the longer story: a short written account of the season
   so far; who arrived, who went quiet and who passed through, with a
   week-by-week chart of every species; a “season clock” of every listening
@@ -69,7 +68,7 @@ playback starts on request. Use the player to pause, seek or replay a clip.
 
 ### Explore a day
 
-Choose **Today → Listen back**, or open a date in **Journal**. The
+Choose **Live → Listen back**, or open a date in **Journal**. The
 listening view pairs each edition with the detections for that date. Choose
 a bird and tap its clock or move the slider. The longest bar marks its busiest
 quarter-hour. Gold around the dial shows daylight. Playback uses the best
@@ -79,7 +78,42 @@ differently.
 
 ### Explore the chorus in 3D
 
-Open **Today → 3D atlas**. Each row of the landscape is one date, newest
+Open **Explore → Year wheel**. Dates run clockwise,
+with midnight at the inner edge and the end of the day at the rim. Each
+ridge represents one date. The gold and lilac lines trace local sunrise
+and sunset. Drag the wheel to rotate it. Click a ridge or use the arrow
+keys to change date and time. Follow the selected interval to its journal.
+Switch to **Landscape** or **Heatmap** to inspect the same quarter against
+neighbouring dates. For older selections, **Latest dates** returns to the
+present. The year wheel retains the selected species and interval.
+
+The discoveries above the wheel are calculated from this recorder's
+archive. **How we know** gives the method for each. For example, the Wren
+comparison finds the first pair of consecutive quarters containing at
+least two detections each, searching the entire local date. It compares
+the median absolute deviation of these starts by the clock and relative
+to sunrise. Choose **Align sunrise** to see the difference. Date gaps and
+incomplete days can change the observed start. The comparison around a
+clock change excludes the transition day. The archive can skip or combine
+an hour on that day.
+
+Explore **Month by month** for a dated heatmap and a look back at the
+same quarter of the previous 28 days. **This hour** selects the recorder's
+local quarter. At Edinburgh, links to the Scottish Ornithologists’ Club
+and other field guides give regional context. A recording alone cannot
+establish an arrival, departure or migration route.
+
+**Compare voices** puts two species on the same time and month axes.
+Each daily profile uses the species' own detections as its denominator.
+Monthly presence uses dates with measured listening or qualifying
+detections. A shared quarter only means that both species registered in
+the same 15 minutes. The strongest shared quarter maximises the smaller
+of the two counts, then their sum. The searchable **Species index**
+shows the number of dates with matches in each month, the peak time and
+the share of detections in complete quarters before civil dawn or after
+civil dusk. Select a month cell for the strongest interval for that bird.
+
+In **Landscape**, each row is one date, newest
 in front. Each sample spans 15 minutes of local time. Height and colour
 use a square-root scale for detections or species count. Only confirmed
 and probable voices contribute. Drag to rotate, pinch to zoom or use the
@@ -539,6 +573,8 @@ The dashboard includes a read-only analytical API for agents as well as its UI.
 FastAPI documents the complete schema at `http://localhost:8355/docs` and
 `http://localhost:8355/openapi.json`. Useful endpoints include:
 
+- `GET /api/almanac` — up to 366 local dates of confirmed and probable species
+  by quarter-hour, coverage, civil twilight, sunrise, sunset and noon UTC offset
 - `GET /api/detections` — raw observations with date/species/confidence filters
 - `GET /api/detections?after_id=123&wait=30` — bounded realtime long polling
 - `GET /api/rankings?metric=detections` — most frequently detected species

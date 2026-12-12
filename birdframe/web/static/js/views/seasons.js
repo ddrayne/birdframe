@@ -341,14 +341,14 @@ export async function renderSeasons(token) {
   if (!routeIsCurrent(token)) return;
   const place = data.place || '';
   if (!data.listening_days) {
-    app.innerHTML = `<article class="page">${pageHeader('The long view', 'Seasons', '', '<a class="btn" href="#atlas">Chorus atlas</a>')}
+    app.innerHTML = `<article class="page">${pageHeader('The long view', 'Seasons', '', '<a class="btn" href="#almanac">The listening year</a>')}
       <div class="empty">Nothing heard yet. The season’s story begins with the first bird.</div></article>`;
     return;
   }
   const counts = data.counts;
   const clock = seasonClock(data.clock, data.light?.days || []);
   app.innerHTML = `<article class="page seasons-page trends-page">
-    ${pageHeader('Listening archive', 'Seasons', `Listening ${place ? `in ${esc(place)} ` : ''}since ${esc(dateLabel(data.since))}.`, '<a class="btn" href="#atlas">Chorus atlas</a>')}
+    ${pageHeader('Listening archive', 'Seasons', `Listening ${place ? `in ${esc(place)} ` : ''}since ${esc(dateLabel(data.since))}.`, '<a class="btn" href="#almanac">The listening year</a>')}
     ${story(data)}
     <div style="margin-top:16px">${stats([
       {value: num(data.listening_days), label: 'listening days'},
