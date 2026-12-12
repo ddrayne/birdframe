@@ -523,3 +523,39 @@ def test_public_chorus_views_use_only_versioned_public_data(tmp_path):
                         for name in ("site.js", "chorus-core.js", "atlas.js", "listening.js"))
     assert "/api/" not in scripts and "../core.js" not in scripts and "%%" not in scripts
     assert "chorus-core.js?v=" in scripts and "atlas.js?v=" in scripts
+
+
+def test_public_year_uses_read_only_versioned_modules_and_a_sparse_calendar(tmp_path):
+    import hashlib
+    import re
+
+    from birdframe.public_assets import PUBLIC_FILES
+    from birdframe.public_files import verify_upload
+
+    store, out = _archive(tmp_path), tmp_path / "site"
+    build_site(store, STYLES, out, geo_lookup=GEO, latitude=55.95, longitude=-3.19,
+               now=datetime(2026, 7, 7, 12))
+    verify_upload(out)
+    assets = out / "assets"
+    assert {p.name for p in assets.iterdir()} == PUBLIC_FILES
+    assert {"year-wheel.js", "observatory.js", "spectrum.js", "duet.js",
+            "three.core.min.js", "THREE-LICENSE.txt"} <= PUBLIC_FILES
+
+    def stamp(name):
+        return hashlib.sha256((assets / name).read_bytes()).hexdigest()[:10]
+
+    assert _data(out)["calendar"] == "assets/calendar.json?v=" + stamp("calendar.json")
+    payload = json.loads((assets / "calendar.json").read_text())
+    assert payload["slugs"] == ["european-robin"]
+    assert [d["voices"] for d in payload["days"]] == [
+        [[0, "confirmed", 24, 6]], [[0, "confirmed", 28, 1]], []]
+    assert payload["days"][0]["dawn"] < payload["days"][0]["sunrise"]
+    assert {p.name for p in assets.glob("*.js")}.isdisjoint(
+        {"app.js", "core.js", "settings.js", "portraits.js", "chorus-source.js"})
+    for source in assets.glob("*.js"):
+        script = source.read_text()
+        assert "/api/" not in script and "%%" not in script
+        for name, version in re.findall(r'''["']\./([\w.-]+\.js)(?:\?v=(\w+))?["']''', script):
+            assert version == stamp(name), (source.name, name)
+    assert "./three.core.min.js?v=" + stamp("three.core.min.js") in (
+        assets / "three.module.min.js").read_text()

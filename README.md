@@ -308,14 +308,27 @@ If the model crashes at startup on a Pi 5, add `kernel=kernel8.img` to
 
 ## A public edition of the journal
 
-birdframe publishes a colourful, interactive bird observatory alongside its
-painting collection. The home page shows the latest day's activity dial,
-all-time detections, hourly rhythms, a clickable day-by-hour heatmap, and
-recent changes in activity. The daybook opens every recorded day with a
-quarter-hour replay, a scrubber, complete species roll call and CSV download.
+The public observatory opens on the **Year wheel**. Select a date and
+quarter to explore that day's painting, activity and leading voices. Follow
+the same interval in **Landscape** and **Heatmap**, or choose **Species
+clock** to see the times each species peaks across the selected days.
+**Compare voices** looks for shared quarters and seasonal patterns.
+The **Species index** links to the strongest quarter in each month.
+
+The wheel covers up to 366 calendar days, including gaps. Its compact
+calendar file uses only published quarter-hour aggregates for matches
+rated confirmed or probable on each date. The wider census evaluates
+each species over its entire history, so its totals can differ. Clock
+times are local to the recorder. Regional notes and the sunrise and
+twilight comparisons depend on available location and time data.
+
+**Field notes** includes the latest activity dial, all-time detections,
+hourly rhythms, a clickable day-by-hour heatmap and changes in activity.
+**Daybook** opens every recorded day with a quarter-hour replay, a
+scrubber, complete species list and CSV download.
 Searchable bird profiles include confidence, daily histories and shared
 recorded days; compare up to three species' daily rhythms side by side.
-**Explore** starts with guided questions, then opens a searchable, sortable
+**Data** starts with guided questions, then opens a searchable, sortable
 species dataset and CSV export. Confidence distributions and measured signal
 levels / signal-to-noise ratios add the acoustic detail; these are digital
 recorder measurements, not physical loudness or counts of individual birds.
@@ -338,8 +351,11 @@ Saved bird recordings can be published with `public_audio = true` in the
 config file (off by default). This shares the best saved short clip per
 species/day, including any background sound in that clip. The listening room
 opens one clear recording per species; bird profiles browse every saved day,
-and the daybook offers inline playback. Audio loads only when a visitor presses
-play, and a better recording gets a new content-addressed URL. Turning the
+and the daybook offers inline playback. The website fetches audio only
+when a visitor requests playback or a **3D spectrum**. Compatible browsers
+compute the spectrogram locally from that saved clip. The recording can
+come from a different time on the selected day. A better recording gets
+a new content-addressed URL. Turning the
 setting off removes owned recordings on the next successful build and upload.
 Each recording must also pass that day's reliability checks. For a recording
 you want to keep locally, use the exact species name and date on the recorder.
@@ -388,7 +404,8 @@ nginx. Coolify does not collect bird data or pull the live records from GitHub.
    recorder heartbeat is also sent on this cadence when bird data is unchanged.
 4. An open public page checks `version.json` and `freshness.json` every minute
    and whenever the tab becomes visible again. Status keeps updating during
-   audio playback or day replay; only a full-page reload waits until those stop.
+   audio playback, spectrogram inspection, a tour or day replay. The full-page
+   reload waits until those activities stop.
 
 New detections normally appear after the next publishing cycle, plus the build
 and transfer time and up to a minute for an already-open browser to check.

@@ -177,7 +177,7 @@ function chart(model, host) {
   };
 }
 
-// Orthographic projection shared by the WebGL view, typography and fallback.
+// Orthographic projection shared by the WebGL view, labels and 2D renderer.
 function viewFor(w,h,{yaw,pitch,zoom},model,selected) {
   const n = model.rows.length;
   const sin = Math.sin(pitch), cos = Math.cos(pitch);

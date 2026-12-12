@@ -346,7 +346,7 @@ function annotate(c, w, h, points, clockPoint, dayCount) {
   return badges;
 }
 
-function fallback(root, rows, selected, onPick) {
+function mountSpeciesList(root, rows, selected, onPick) {
   const list = document.createElement('section');
   list.className = 'bf-flock-list';
   const intro = document.createElement('p');
@@ -375,7 +375,7 @@ export async function mountFlock(host, days, {bird = '', onPick, onError}) {
   root.className = 'bf-flock';
   host.append(root);
   const rows = flockData(days);
-  if (!rows.length) return fallback(root,rows,bird,onPick);
+  if (!rows.length) return mountSpeciesList(root,rows,bird,onPick);
   const ui = document.createElement('canvas');
   ui.className = 'bf-flock-ui';
   ui.setAttribute('role','group');
@@ -389,7 +389,7 @@ export async function mountFlock(host, days, {bird = '', onPick, onError}) {
     if (!root.isConnected) return {dispose() {}, select() {}, reset() {}, zoom() {}};
     scene = space(T, root, rows, days.length);
   } catch {
-    return fallback(root, rows, bird, onPick);
+    return mountSpeciesList(root, rows, bird, onPick);
   }
 
   const resetView = () => ({angle:0, tilt: root.clientWidth < 560 ? .78 : .44, scale:1});
@@ -484,7 +484,7 @@ export async function mountFlock(host, days, {bird = '', onPick, onError}) {
   scene.canvas.addEventListener('webglcontextlost', () => {
     if (disposed) return;
     release();
-    list = fallback(root, rows, bird, onPick);
+    list = mountSpeciesList(root, rows, bird, onPick);
   }, {once:true});
   try {
     observer.observe(root);
@@ -492,7 +492,7 @@ export async function mountFlock(host, days, {bird = '', onPick, onError}) {
   } catch (error) {
     release();
     if (onError) onError(error);
-    return fallback(root,rows,bird,onPick);
+    return mountSpeciesList(root,rows,bird,onPick);
   }
   return {
     select(name) { bird = name; hover = null; list?.select(name); schedule(); },

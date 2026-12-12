@@ -1,5 +1,6 @@
-import {app, attr, esc, num, dateLabel, cachedApi, routeIsCurrent, playButton, speciesHref} from '../core.js';
-import {portrait} from '../components.js';
+import {loadCalendar, loadPeriod, savedDay} from '../chorus-source.js';
+import {app, attr, esc, num, dateLabel, journalHref, routeIsCurrent, playButton, speciesHref} from '../core.js';
+import {portrait} from '../portraits.js';
 import {clockLabel, positions, pickCell, leaders, abbreviated, busiestPair, atlasWindow} from '../relief-data.js';
 import {flockData} from '../flock-data.js';
 import {calendarMap} from '../calendar-map.js';
@@ -183,7 +184,7 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
     node.innerHTML='<small>Finding the day’s recording…</small>';
     audioTimer=setTimeout(async()=>{
       try {
-        const journal=await cachedApi('/api/journal/'+day,90000);
+        const journal=await savedDay(day);
         if(!alive()||serial!==audioGeneration)return;
         const s=journal.species.find(s=>s.common_name===name);
         if(!s?.clip_url){node.innerHTML='<small>No saved clip for this bird and day.</small>';return;}
@@ -236,7 +237,7 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
     audio(cell.day,cell.gap ? '' : name);
     const query = new URLSearchParams({q:cell.q});
     if(name)query.set('bird',name);
-    qs('.obs-links').innerHTML=`<a class="atlas-open" href="#listening/${cell.day}?${attr(query.toString())}">Open listening journal ↗</a>
+    qs('.obs-links').innerHTML=`<a class="atlas-open" href="${cell.gap?journalHref(cell.day):'#listening/'+cell.day+'?'+attr(query.toString())}">Open listening journal ↗</a>
       ${name?`<a class="obs-profile" href="${speciesHref(name)}">Species profile ↗</a>`:''}`;
     id('DayName').textContent=abbreviated(cell.day);
     id('Date').value=cell.i;
@@ -364,7 +365,7 @@ export async function renderObservatory(token, params = new URLSearchParams()) {
     id('Days').disabled=true;
     try {
       if(data.length<n || Date.now()-loadedAt>90000){
-        const result=await cachedApi(around?'/api/almanac':'/api/atlas?days='+n,60000);
+        const result=await (around?loadCalendar():loadPeriod(n));
         if(!alive())return;
         if(!result.days?.length)throw new Error('No dates returned.');
         data=result.days;

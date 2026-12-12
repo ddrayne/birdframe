@@ -1,5 +1,5 @@
 /* The public edition of a birdframe journal: a read-only, static page.
-   All data is embedded by the builder; nothing here writes anywhere. */
+   Chart and playback data come from published files only. */
 (() => {
   'use strict';
 
@@ -214,14 +214,14 @@
     document.getElementById('explore-rows').innerHTML = list.map(b => `<tr><th><a href="#b-${b.slug}"><span class="dataset-avatar">${photo(b)}</span><span>${esc(b.name)}<small>${esc(b.scientific)}</small></span></a></th><td>${number(b.count)}</td><td>${b.days}</td><td>${b.meanConfidence === null ? '—' : `${Math.round(b.meanConfidence * 100)}%`}</td><td>${Math.round(b.confidence * 100)}%</td><td>${metricValue(b.acoustics?.meanSNR)}</td><td>${metricValue(b.acoustics?.peakLevel)}</td><td>${number(b.acoustics?.measurements)}</td></tr>`).join('') || '<tr><td colspan="8">No matching species.</td></tr>';
   }
 
-  function home() {
+  function notesView() {
     const day = latestDay;
     const ranked = [...species].map(b => [b, countOn(b, day?.day)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
     const movers = [...species].filter(b => b.recent).sort((a, b) => (b.recent - b.previous) - (a.recent - a.previous)).slice(0, 4);
     const latest = paintings[0];
     const faces = [...ranked.map(([b]) => b), ...species].filter((b, i, all) => b.photo && all.findIndex(x => x.slug === b.slug) === i).slice(0, 6);
-    return `<div class="page observatory">
-      <section class="observatory-hero"><div class="hero-copy"><p class="eyebrow">${esc(DATA.place)} · a birdsong observatory</p><h1>Birds heard<br><em>in ${esc(DATA.place)}.</em></h1><p class="hero-description">Acoustic detections, short recordings and daily paintings from one window. Explore the species and their recorded activity.</p><div class="hero-actions"><a class="button primary" href="#day-${day?.day || ''}">Explore ${day?.day === DATA.today ? 'today' : 'the latest day'} <span>↗</span></a><a class="button" href="#atlas">3D chorus atlas ↗</a>${day ? `<a class="text-link" href="#listening/${day.day}">Listening journal →</a>` : ''}</div><p class="snapshot">Publishing cadence: ${DATA.refreshMinutes} minutes · snapshot built ${time(DATA.generated)} on ${fmt(DATA.generated.slice(0, 10), 'short')}</p></div>${orbit(day)}</section>
+    return `<div class="page notes-page">
+      <section class="observatory-hero"><div class="hero-copy"><p class="eyebrow">${esc(DATA.place)} · a birdsong observatory</p><h1>Field notes<br><em>from ${esc(DATA.place)}</em></h1><p class="hero-description">The latest daily record, new appearances and changes in the voices heard at this window.</p><div class="hero-actions"><a class="button primary" href="#day-${day?.day || ''}">Explore ${day?.day === DATA.today ? 'today' : 'the latest day'} <span>↗</span></a><a class="button" href="#atlas">3D chorus atlas ↗</a>${day ? `<a class="text-link" href="#listening/${day.day}">Listening journal →</a>` : ''}</div><p class="snapshot">Snapshot built ${time(DATA.generated)} on ${fmt(DATA.generated.slice(0, 10), 'short')}</p></div>${orbit(day)}</section>
       <section class="stats-strip" aria-label="The archive in numbers">${stat(DATA.totalDetections, 'bird detections', 'calls recorded, not individual birds')}${stat(species.length, 'species in the record', 'confirmed and probable identifications')}${stat(DATA.listeningDays, 'days of bird records', `since ${DATA.since ? fmt(DATA.since, 'short') : 'the first call'}`)}${stat(paintings.length, 'original paintings', 'each one begins with birdsong')}</section>
       ${fieldNotes()}
       ${faces.length ? `<section class="section field-guide"><div class="section-head"><div><p class="eyebrow">Meet the neighbours</p><h2>Recorded species</h2></div><a href="#birds">The complete field guide ↗</a></div><div class="photo-strip">${faces.map(b => `<a class="photo-card" href="#b-${b.slug}" style="--bird-color:${color(b.slug)}">${photo(b)}<div><span>${esc(b.name)}</span><small>${number(b.count)} detections · ${b.days} days</small></div></a>`).join('')}</div><p class="chart-note">Species reference photographs from Wikimedia Commons. Open a bird for photo credits and its full record.</p></section>` : ''}
@@ -253,13 +253,13 @@
     if (!b) return missing('That bird');
     const shown = paintings.filter(p => p.birds.includes(b.name));
     const share = DATA.listeningDays ? Math.round(b.history.length / DATA.listeningDays * 100) : 0;
-    return `<article class="page"><header class="bird-head" style="--bird-color:${color(b.slug)}"><figure class="bird-portrait">${photo(b, true)}${photoCredit(b)}</figure><div class="view-header"><p class="eyebrow">${esc(b.rarity)} · ${badge(b)}</p><h1>${esc(b.name)}</h1><p class="scientific">${esc(b.scientific)}</p><p>${DATA.season?.statuses[b.name] ? `${esc(DATA.season.statuses[b.name])}. ` : ''}Heard on ${share}% of displayed recorded days. Its busiest hour is around ${hourLabel(b.peak)}.</p><button class="button compare-choice" data-compare="${b.slug}" aria-pressed="${comparison.has(b.slug)}">${comparison.has(b.slug) ? '✓ Selected for comparison' : '+ Add to comparison'}</button></div></header><div class="stats-strip">${stat(b.count, 'detections in the archive')}${stat(b.days, 'days heard')}${stat(Math.round(b.confidence * 100), 'best BirdNET match %', 'model confidence, not a probability of presence')}${stat(shown.length, 'paintings featuring this bird')}</div>${b.clip ? `<section class="section">${sectionHead(`Hear ${esc(b.name)}`, `<a href="#listen">The listening room ↗</a>`)}<div class="two-columns"><div class="panel"><p class="eyebrow">The clearest saved recording</p>${recording(b.clip, b.name)}<p class="chart-note">A saved clip from the window, labelled by its acoustic match. Background sounds and other species may be audible.</p></div><div class="panel" id="recording-archive"><h3>${b.clipCount} saved recordings</h3><p class="chart-note">Explore the saved best-of-day recording for this species through the archive.</p><button class="button" data-recordings="${b.slug}">Browse all ${b.clipCount} recordings →</button></div></div></section>` : ''}${b.photo?.intro ? `<section class="natural-history panel"><p class="eyebrow">Species background</p><p>${esc(b.photo.intro)}</p><a href="${esc(b.photo.article)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a><small>Introduction adapted from Wikipedia, available under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</small></section>` : ''}<div class="two-columns"><section class="panel"><div class="panel-heading"><h3>A daily rhythm</h3><span>All recorded calls</span></div>${hourBars(b.hours, `${b.name} detections by hour`)}<p class="chart-note">Earliest time of day ${esc(b.earliest)} · latest ${esc(b.latest)}. First recorded ${fmt(b.first, 'medium')}; last ${fmt(b.last, 'medium')}.</p></section><section class="panel"><div class="panel-heading"><h3>Recent activity</h3><span>${trend(b)}</span></div>${historyChart([b], 30)}<p class="chart-note">${number(b.recent)} detections in the latest seven recorded days, compared with ${number(b.previous)} in the previous seven.</p></section></div>${acousticPanel(b)}<section class="section">${sectionHead('The record, day by day')}<div class="panel">${historyChart([b], 366)}${phenology([b])}</div></section><section class="section">${sectionHead('Sharing the same days')}<div class="companions">${b.companions.map(item => {const other = bySlug.get(item.slug); return `<a href="#b-${item.slug}" style="--bird-color:${color(item.slug)}"><span class="color-dot"></span><b>${esc(other.name)}</b><span>${item.days} shared recorded days</span></a>`;}).join('')}</div><p class="chart-note">Both species were recorded on the same day. This does not imply they were together or interacting.</p></section><section class="section">${sectionHead(`In ${shown.length} paintings`)}<div class="gallery">${shown.slice(0, 12).map(tile).join('')}</div>${shown.length > 12 ? '<a href="#paintings">Explore the complete painting collection →</a>' : ''}</section><section class="panel methodology"><h3>How this identification is assessed</h3><p>${esc(b.reasons.join('; '))}. The assessment combines the clearest acoustic match, regional plausibility and repeated records. A high model score alone does not prove a species was present.</p></section></article>`;
+    return `<article class="page"><header class="bird-head" style="--bird-color:${color(b.slug)}"><figure class="bird-portrait">${photo(b, true)}${photoCredit(b)}</figure><div class="view-header"><p class="eyebrow">${esc(b.rarity)} · ${badge(b)}</p><h1>${esc(b.name)}</h1><p class="scientific">${esc(b.scientific)}</p><p>${DATA.season?.statuses[b.name] ? `${esc(DATA.season.statuses[b.name])}. ` : ''}Heard on ${share}% of displayed recorded days. Its busiest hour is around ${hourLabel(b.peak)}.</p><a class="button primary" href="#almanac?bird=${encodeURIComponent(b.name)}">Explore this bird in 3D ↗</a><button class="button compare-choice" data-compare="${b.slug}" aria-pressed="${comparison.has(b.slug)}">${comparison.has(b.slug) ? '✓ Selected for comparison' : '+ Add to comparison'}</button></div></header><div class="stats-strip">${stat(b.count, 'detections in the archive')}${stat(b.days, 'days heard')}${stat(Math.round(b.confidence * 100), 'best BirdNET match %', 'model confidence, not a probability of presence')}${stat(shown.length, 'paintings featuring this bird')}</div>${b.clip ? `<section class="section">${sectionHead(`Hear ${esc(b.name)}`, `<a href="#listen">The listening room ↗</a>`)}<div class="two-columns"><div class="panel"><p class="eyebrow">The clearest saved recording</p>${recording(b.clip, b.name)}<p class="chart-note">A saved clip from the window, labelled by its acoustic match. Background sounds and other species may be audible.</p></div><div class="panel" id="recording-archive"><h3>${b.clipCount} saved recordings</h3><p class="chart-note">Explore the saved best-of-day recording for this species through the archive.</p><button class="button" data-recordings="${b.slug}">Browse all ${b.clipCount} recordings →</button></div></div></section>` : ''}${b.photo?.intro ? `<section class="natural-history panel"><p class="eyebrow">Species background</p><p>${esc(b.photo.intro)}</p><a href="${esc(b.photo.article)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a><small>Introduction adapted from Wikipedia, available under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</small></section>` : ''}<div class="two-columns"><section class="panel"><div class="panel-heading"><h3>A daily rhythm</h3><span>All recorded calls</span></div>${hourBars(b.hours, `${b.name} detections by hour`)}<p class="chart-note">Earliest time of day ${esc(b.earliest)} · latest ${esc(b.latest)}. First recorded ${fmt(b.first, 'medium')}; last ${fmt(b.last, 'medium')}.</p></section><section class="panel"><div class="panel-heading"><h3>Recent activity</h3><span>${trend(b)}</span></div>${historyChart([b], 30)}<p class="chart-note">${number(b.recent)} detections in the latest seven recorded days, compared with ${number(b.previous)} in the previous seven.</p></section></div>${acousticPanel(b)}<section class="section">${sectionHead('The record, day by day')}<div class="panel">${historyChart([b], 366)}${phenology([b])}</div></section><section class="section">${sectionHead('Sharing the same days')}<div class="companions">${b.companions.map(item => {const other = bySlug.get(item.slug); return `<a href="#b-${item.slug}" style="--bird-color:${color(item.slug)}"><span class="color-dot"></span><b>${esc(other.name)}</b><span>${item.days} shared recorded days</span></a>`;}).join('')}</div><p class="chart-note">Both species were recorded on the same day. This does not imply they were together or interacting.</p></section><section class="section">${sectionHead(`In ${shown.length} paintings`)}<div class="gallery">${shown.slice(0, 12).map(tile).join('')}</div>${shown.length > 12 ? '<a href="#paintings">Explore the complete painting collection →</a>' : ''}</section><section class="panel methodology"><h3>How this identification is assessed</h3><p>${esc(b.reasons.join('; '))}. The assessment combines the clearest acoustic match, regional plausibility and repeated records. A high model score alone does not prove a species was present.</p></section></article>`;
   }
 
   function dayView(day) {
     const summary = dayByDate.get(day);
     if (!summary) return missing('That day');
-    return `<div class="page"><header class="view-header"><p class="eyebrow">The daybook · select a day, replay its voices</p><h1>${fmt(day, 'long')}</h1><div class="day-toolbar"><label>Recorded day<select id="day-select">${DATA.days.map(d => `<option value="${d.day}" ${d.day === day ? 'selected' : ''}>${fmt(d.day, 'medium')} · ${d.species} species</option>`).join('')}</select></label><a class="button primary" href="#listening/${day}">Explore the calls ↗</a><button class="button" data-csv="${day}">Download day data ↓</button></div></header><div class="stats-strip">${stat(summary.count, 'bird detections')}${stat(summary.species, 'species heard')}<div class="stat"><strong>${summary.first || '—'}</strong><span>first recorded call</span></div><div class="stat"><strong>${summary.last || '—'}</strong><span>last recorded call</span></div></div><div id="day-detail" aria-live="polite" aria-busy="true"><p class="loading">Opening the quarter-hour record…</p></div></div>`;
+    return `<div class="page"><header class="view-header"><p class="eyebrow">The daybook · select a day, replay its voices</p><h1>${fmt(day, 'long')}</h1><div class="day-toolbar"><label>Recorded day<select id="day-select">${DATA.days.map(d => `<option value="${d.day}" ${d.day === day ? 'selected' : ''}>${fmt(d.day, 'medium')} · ${d.species} species</option>`).join('')}</select></label><a class="button primary" href="#listening/${day}">Explore the calls ↗</a><a class="button" href="#almanac?day=${day}">Find on the year wheel ↗</a><button class="button" data-csv="${day}">Download day data ↓</button></div></header><div class="stats-strip">${stat(summary.count, 'bird detections')}${stat(summary.species, 'species heard')}<div class="stat"><strong>${summary.first || '—'}</strong><span>first recorded call</span></div><div class="stat"><strong>${summary.last || '—'}</strong><span>last recorded call</span></div></div><div id="day-detail" aria-live="polite" aria-busy="true"><p class="loading">Opening the quarter-hour record…</p></div></div>`;
   }
 
   async function loadDay(day) {
@@ -296,7 +296,7 @@
 
   function compareView() {
     const chosen = [...comparison].map(slug => bySlug.get(slug)).filter(Boolean);
-    return `<div class="page"><header class="view-header"><p class="eyebrow">Species comparison</p><h1>Compare bird activity</h1><p>Compare up to three birds. Each hourly line shows its share of that bird’s busiest hour, so a quiet species can still reveal its own daily rhythm.</p><a href="#birds" class="button">Choose birds (${chosen.length}/3) →</a></header>${chosen.length ? `<div class="compare-legend">${chosen.map(b => `<span style="--bird-color:${color(b.slug)}"><i></i>${esc(b.name)}</span>`).join('')}</div><section class="panel"><h3>The daily rhythms</h3><svg class="comparison-chart" viewBox="0 0 1000 250" role="img" aria-label="Normalized hourly rhythms of the selected birds"><path class="grid-line" d="M0 60H1000 M0 125H1000 M0 190H1000"/>${chosen.map(b => `<polyline class="rhythm-line" fill="none" stroke="${color(b.slug)}" stroke-width="4" stroke-linejoin="round" points="${b.hours.map((n, h) => `${h / 23 * 1000},${230 - n / Math.max(...b.hours, 1) * 210}`).join(' ')}"><title>${esc(b.name)} · busiest around ${hourLabel(b.peak)}</title></polyline>`).join('')}</svg><div class="axis"><span>Midnight</span><span>06:00</span><span>Noon</span><span>18:00</span><span>23:00</span></div></section><div class="comparison-cards">${chosen.map(b => `<div class="panel comparison-card" style="--bird-color:${color(b.slug)}"><a class="comparison-photo" href="#b-${b.slug}">${photo(b)}</a><span class="color-dot"></span><h3><a href="#b-${b.slug}">${esc(b.name)}</a></h3><dl class="comparison-facts"><div><dt>Detections</dt><dd>${number(b.count)}</dd></div><div><dt>Recorded days</dt><dd>${b.days}</dd></div><div><dt>Best acoustic match</dt><dd>${Math.round(b.confidence * 100)}%</dd></div><div><dt>First recorded</dt><dd>${fmt(b.first, 'short')}</dd></div><div><dt>Busiest hour</dt><dd>${hourLabel(b.peak)}</dd></div></dl>${historyChart([b], 30)}</div>`).join('')}</div>` : empty('Select birds from the species directory to start a comparison.')}</div>`;
+    return `<div class="page"><header class="view-header"><p class="eyebrow">Species comparison</p><h1>Compare bird activity</h1><p>Compare up to three birds. Each hourly line shows its share of that bird’s busiest hour, so a quiet species can still reveal its own daily rhythm.</p><a href="#almanac?section=compare&${new URLSearchParams({compare:chosen[0]?.name||'',with:chosen[1]?.name||''})}" class="button primary">Compare two voices by time and month ↗</a><a href="#birds" class="button">Choose birds (${chosen.length}/3) →</a></header>${chosen.length ? `<div class="compare-legend">${chosen.map(b => `<span style="--bird-color:${color(b.slug)}"><i></i>${esc(b.name)}</span>`).join('')}</div><section class="panel"><h3>The daily rhythms</h3><svg class="comparison-chart" viewBox="0 0 1000 250" role="img" aria-label="Normalized hourly rhythms of the selected birds"><path class="grid-line" d="M0 60H1000 M0 125H1000 M0 190H1000"/>${chosen.map(b => `<polyline class="rhythm-line" fill="none" stroke="${color(b.slug)}" stroke-width="4" stroke-linejoin="round" points="${b.hours.map((n, h) => `${h / 23 * 1000},${230 - n / Math.max(...b.hours, 1) * 210}`).join(' ')}"><title>${esc(b.name)} · busiest around ${hourLabel(b.peak)}</title></polyline>`).join('')}</svg><div class="axis"><span>Midnight</span><span>06:00</span><span>Noon</span><span>18:00</span><span>23:00</span></div></section><div class="comparison-cards">${chosen.map(b => `<div class="panel comparison-card" style="--bird-color:${color(b.slug)}"><a class="comparison-photo" href="#b-${b.slug}">${photo(b)}</a><span class="color-dot"></span><h3><a href="#b-${b.slug}">${esc(b.name)}</a></h3><dl class="comparison-facts"><div><dt>Detections</dt><dd>${number(b.count)}</dd></div><div><dt>Recorded days</dt><dd>${b.days}</dd></div><div><dt>Best acoustic match</dt><dd>${Math.round(b.confidence * 100)}%</dd></div><div><dt>First recorded</dt><dd>${fmt(b.first, 'short')}</dd></div><div><dt>Busiest hour</dt><dd>${hourLabel(b.peak)}</dd></div></dl>${historyChart([b], 30)}</div>`).join('')}</div>` : empty('Select birds from the species directory to start a comparison.')}</div>`;
   }
 
   function lightChart(light) {
@@ -428,50 +428,108 @@
       requestAnimationFrame(tick);
     });
   }
-  async function showChorus(hash) {
+  // One painted edition and its supporting day, kept in step with the wheel.
+  function windowDay(row, q) {
+    let panel = document.getElementById('window-day');
+    if (!panel) {
+      panel = document.createElement('section');
+      panel.id = 'window-day';
+      panel.setAttribute('aria-label', 'Selected day in the archive');
+      main.querySelector('.year-help').after(panel);
+    }
+    if (panel.dataset.day !== row.day) {
+      panel.dataset.day = row.day;
+      const edition = paintings.find(p => p.day === row.day);
+      const voices = [...row.byName.values()].sort((a,b) => b.n - a.n).slice(0,3);
+      const maximum = Math.max(1, ...row.all);
+      const link = dayByDate.has(row.day) ? '#day-' + row.day : '#daybook';
+      panel.innerHTML = `<div class="date-print">
+        ${edition ? `<a href="#p-${edition.id}" class="date-art">${picture(edition,'106px',altFor(edition))}</a>` : ''}
+        <div><p class="eyebrow">Selected day</p><h2><a href="${link}">${fmt(row.day,'long')} ↗</a></h2>
+        ${edition ? `<a href="#p-${edition.id}">${esc(edition.style)} · View painting ↗</a>` : '<a href="#paintings">Browse the paintings ↗</a>'}</div></div>
+        <a class="date-pulse" href="${link}">
+          <b>${row.count ? number(row.count)+' detections · '+row.byName.size+' species' : 'No confirmed or probable matches'}</b>
+          <svg viewBox="0 0 288 40" preserveAspectRatio="none" role="img" aria-label="Daily detections, midnight to midnight">
+            ${row.all.map((n,i) => `<rect x="${3*i}" y="${39-38*n/maximum}" width="2" height="${1+38*n/maximum}"/>`).join('')}
+            <line y1="0" y2="40" x1="0" x2="0"/></svg>
+          <span><small>00:00</small><small>06:00</small><small>Noon</small><small>18:00</small><small>24:00</small></span>
+        </a>
+        <div class="date-voices">${voices.map(v=>{
+          const b=byName.get(v.name);
+          return `<a href="#almanac?${new URLSearchParams({bird:v.name, day:row.day, q:v.q})}">
+            <span class="bird-avatar">${photo(b)}</span>${esc(v.name)}<b>${number(v.n)}</b></a>`;
+        }).join('')}</div>`;
+    }
+    panel.querySelector('line').setAttribute('transform', `translate(${3*q+1} 0)`);
+  }
+
+  let renderId = 0;
+  async function showChorus(hash, token) {
     const [route, query] = hash.split('?');
     const params = new URLSearchParams(query);
-    const atlas = route === 'atlas';
+    const classic = route === 'atlas' && params.get('view') === 'classic';
+    const listening = route.startsWith('listening/');
     try {
       const [core, view] = await Promise.all([
-        import('./chorus-core.js?v=%%CHORUS_CORE%%'),
-        atlas ? import('./atlas.js?v=%%ATLAS%%') : import('./listening.js?v=%%LISTENING%%'),
+        import('./chorus-core.js'),
+        listening ? import('./listening.js') : classic ? import('./atlas.js')
+          : route === 'atlas' ? import('./observatory.js') : import('./almanac.js'),
       ]);
-      if (currentHash !== hash) return;
-      core.init(DATA, loadDay, () => currentHash);
-      if (atlas) await view.renderAtlas(hash, params);
-      else await view.renderListening(hash, route.slice('listening/'.length), params);
+      if (renderId !== token) return;
+      core.init(DATA, loadDay, () => renderId);
+      if (listening) await view.renderListening(token, route.slice('listening/'.length), params);
+      else if (classic) await view.renderAtlas(token, params);
+      else if (route === 'atlas') await view.renderObservatory(token, params);
+      else await view.renderAlmanac(token, params, windowDay);
     } catch {
-      if (currentHash === hash) main.innerHTML = '<p class="empty">This view could not load. <a href="#daybook">Open the daybook</a> or <button class="button" id="retry-chorus">Try again</button></p>';
+      if (renderId === token) main.innerHTML = '<p class="empty">This view could not load. <a href="#notes">Read the field notes</a> or <button class="button" id="retry-chorus">Try again</button></p>';
     }
   }
+
+  const menu = document.getElementById('browse');
+  const setMenu = open => menu.setAttribute('aria-expanded', String(open));
+  menu.onclick = () => setMenu(menu.getAttribute('aria-expanded') !== 'true');
+  document.getElementById('navigation').onclick = () => setMenu(false);
+  document.querySelector('.skip').onclick = event => {event.preventDefault(); main.focus();};
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+      setMenu(false);
+      menu.focus();
+    }
+  });
+  if (DATA.recordingCount) import('./recording.js').then(mod => mod.initRecordings(main)).catch(() => {
+    // Native audio remains available if enhancement fails.
+  });
 
   function render() {
     const hash = location.hash.slice(1) || 'home';
     if (hash === 'main') {main.focus(); return;}
+    setMenu(false);
+    ++renderId;
     clearInterval(replayTimer); replayTimer = null; activeReplay = null;
     leaveFrame(); currentHash = hash;
     if (hash === 'frame') {enterFrame(); return;}
     let view, title, section;
-    const chorus = /^atlas(?:\?|$)|^listening\//.test(hash);
+    const year = /^(home|almanac)(?:\?|$)/.test(hash);
+    const chorus = year || /^atlas(?:\?|$)|^listening\//.test(hash);
     if (chorus) {
-      section = hash.startsWith('atlas') ? 'atlas' : 'daybook';
-      title = section === 'atlas' ? 'Chorus atlas' : 'Listening journal';
-      view = '<p class="loading" role="status">Reading the archive…</p>';
+      section = hash.startsWith('listening/') ? 'daybook' : 'home';
+      title = year ? null : section === 'home' ? 'Chorus atlas' : 'Listening journal';
+      view = '<p class="loading" role="status">Reading the listening archive…</p>';
     }
     else if (hash === 'paintings') {view = paintingsView(); title = 'Paintings'; section = 'paintings';}
     else if (hash.startsWith('p-')) {view = paintingView(hash.slice(2)); title = 'A painting'; section = 'paintings';}
     else if (hash === 'birds') {view = birdsView(); title = 'Birds'; section = 'birds';}
     else if (hash.startsWith('b-')) {view = birdView(hash.slice(2)); title = bySlug.get(hash.slice(2))?.name || 'A bird'; section = 'birds';}
     else if (hash.startsWith('day-')) {view = dayView(hash.slice(4)); title = 'Daybook'; section = 'daybook';}
-    else if (hash === 'daybook') {location.replace(`#day-${latestDay?.day || ''}`); return;}
+    else if (hash === 'daybook') {location.replace(latestDay ? '#day-' + latestDay.day : '#notes'); return;}
     else if (hash === 'compare') {view = compareView(); title = 'Compare birds'; section = 'birds';}
     else if (hash === 'explore') {view = exploreView(); title = 'Explore'; section = 'explore';}
     else if (hash === 'listen') {view = listeningRoom(); title = 'Listen'; section = 'listen';}
     else if (hash === 'seasons') {view = seasonsView(); title = 'Seasons'; section = 'seasons';}
-    else {view = home(); title = null; section = 'home';}
+    else {view = notesView(); title = 'Field notes'; section = 'notes';}
     main.innerHTML = view;
-    if (chorus) showChorus(hash);
+    if (chorus) showChorus(hash, renderId);
     document.title = title ? `${title} · ${DATA.title}` : DATA.title;
     document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
     window.scrollTo(0, 0); animateCounters();
@@ -512,7 +570,7 @@
       button.textContent = comparison.has(slug) ? '✓ Selected for comparison' : '+ Add to comparison';
       const count = document.getElementById('compare-count'); if (count) count.textContent = comparison.size;
     }
-    if (button.dataset.quarter !== undefined) {replaySlot = Number(button.dataset.quarter); updateReplay();}
+    if (activeReplay && button.dataset.quarter !== undefined) {replaySlot = Number(button.dataset.quarter); updateReplay();}
     if (button.id === 'replay-toggle') {
       if (replayTimer) {clearInterval(replayTimer); replayTimer = null;}
       else replayTimer = setInterval(() => {replaySlot = (replaySlot + 1) % 96; updateReplay();}, 320);
@@ -537,8 +595,13 @@
     details.dataset.loaded = 'yes'; const pre = details.querySelector('pre'); pre.textContent = 'Loading…';
     fetch(`art/${details.dataset.art}.json`).then(r => r.json()).then(art => {pre.textContent = art.prompt || 'No art direction was recorded.';}).catch(() => {pre.textContent = 'The art direction could not be loaded.';});
   }, true);
-  document.getElementById('colophon').innerHTML = `<div><p class="eyebrow">${esc(DATA.title)}</p><h2>About this record</h2></div><div><p>BirdNET listens; an image model paints. Explore the acoustic record of a window in ${esc(DATA.place)}.</p><p class="chart-note">Counts are acoustic detections, not individual birds. Only confirmed and probable species appear. Recording coverage is not a measure of absence.</p><p class="snapshot">Snapshot ${fmt(DATA.generated.slice(0, 10), 'medium')} · ${time(DATA.generated)} local time. <a href="#frame">Picture-frame mode ↗</a></p></div>`;
+  document.getElementById('colophon').innerHTML = `<div><p class="eyebrow">${esc(DATA.title)}</p><h2>About this record</h2></div><div><p>BirdNET matches calls at one window in ${esc(DATA.place)}. Each painting draws on a day of detections. <a href="#atlas">Explore the chorus landscape ↗</a></p><p class="chart-note">One bird can trigger many detections. The year wheel includes only confirmed and probable matches on each date. The wider census assesses each species across the archive. Gaps can reflect missing recording time.</p><p class="snapshot">Snapshot ${fmt(DATA.generated.slice(0, 10), 'medium')} · ${time(DATA.generated)} local time. <a href="#frame">Picture-frame mode ↗</a></p></div>`;
   window.addEventListener('hashchange', render); render();
+  const recorderBadge = document.getElementById('recorder-badge');
+  recorderBadge.addEventListener('click', () => {
+    const expanded = document.getElementById('freshness').classList.toggle('show-detail');
+    recorderBadge.setAttribute('aria-expanded', String(expanded));
+  });
   const freshnessRules = window.BirdframeFreshness;
   let heartbeat = null, heartbeatFetchFailed = false, checkingVersion = false;
   const dateFormatter = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', timeZoneName:'short'});
@@ -575,7 +638,9 @@
       updateFreshness();
       // A heartbeat must still update while listening/replaying. Only the full
       // page reload waits, so it never cuts off a visitor's recording.
-      if (replayTimer || [...document.querySelectorAll('audio')].some(audio => !audio.paused)) return;
+      if (replayTimer || document.querySelector('.spectrum-window[open], .clip-spectrum[aria-busy="true"], .obs-expanded') ||
+          document.getElementById('obsTour')?.textContent.includes('Pause') ||
+          [...document.querySelectorAll('audio')].some(audio => !audio.paused)) return;
       if (version.status === 'fulfilled' && typeof version.value?.version === 'string' && version.value.version !== DATA.version) window.location.reload();
     } finally {clearTimeout(timeout); checkingVersion = false;}
   }

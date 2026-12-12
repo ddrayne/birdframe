@@ -1,0 +1,39 @@
+/* Saved recordings use the same chart in the daybook, atlas and field guide. */
+.spectrum-window { --mono: ui-monospace, Menlo, Consolas, monospace; }
+#main .clip-spectrum, #main .clip-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  gap: 7px;
+  padding: 5px 11px;
+  font: 600 12px/1.2 var(--sans);
+  white-space: nowrap;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 8px;
+  color: var(--forest);
+  background: transparent;
+  cursor: pointer;
+}
+#main .clip-spectrum svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#main .clip-spectrum strong, #main .clip-spectrum strong span { display: inline; color: inherit; font: inherit; }
+#main .clip-spectrum[aria-busy] { cursor: progress; opacity: .75; }
+#main .recording .clip-spectrum { margin-top: 6px; }
+#main :is(#yearClip, #obsAudio) .clip-spectrum { color: #ffcf8c; }
+#main :is(#yearClip, #obsAudio) .clip-play { color: #abedda; border-color: #71978e; }
+#main :is(#yearClip, #obsAudio) audio { width: min(150px, 100%); height: 36px; }
+#main :is(#yearClip, #obsAudio) { min-width: 0; flex-wrap: wrap; }
+#main :is(#yearClip, #obsAudio) .clip-spectrum ~ span { display: none; }
+#main :is(.clip-play, .clip-spectrum):hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+@media (max-width: 560px), (min-width: 921px) and (max-width: 1050px) {
+  #main #yearClip .clip-spectrum strong span { display: none; }
+  #main #yearClip button { padding-inline: 8px; gap: 4px; }
+}

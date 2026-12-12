@@ -1,4 +1,6 @@
-// Read-only adapter for the two shared dashboard views. Only public calendar
+import {expandCalendar} from './calendar.js';
+
+// Read-only adapter for shared charts and the listening journal. Only public calendar
 // entries, the existing compressed quarter-hour records and exported files.
 export const app = document.getElementById('main');
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => (
@@ -9,9 +11,10 @@ export const pad = n => String(n).padStart(2, '0');
 export const dateLabel = (d, style) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB',
   style === 'short' ? {day:'numeric', month:'short'} : {weekday:'long', day:'numeric', month:'long', year:'numeric'});
 
-let data, readDay, current, calendar, birds, slugs;
+let packed, data, readDay, current, calendar, birds, slugs;
 export function init(archive, loadDay, route) {
   if (data === archive) return;
+  packed = null;
   data = archive;
   readDay = loadDay;
   current = route;
@@ -42,7 +45,21 @@ export const journalHref = day => calendar.has(day) ? '#day-' + day : '#daybook'
 export const speciesHref = name => '#b-' + slugs.get(name);
 export const artLightbox = id => data.paintings.find(p => p.id === id).images['1200'];
 export const tierBadge = tier => `<span class="chorus-tier">${esc(tier)}</span>`;
-export const playButton = (url, name) => `<audio controls preload="none" src="${attr(url)}" aria-label="Listen to ${attr(name)}"></audio>`;
+export const playButton = (url, name, label = '') => {
+  const date = label.split(' · ')[0];
+  return `<audio controls preload="none" src="${attr(url)}" aria-label="Listen to ${attr(name)}${date ? ' · '+attr(date) : ''}"></audio>`;
+};
+
+export function portrait(record) {
+  const name = record.common_name;
+  const bird = birds.get(slugs.get(name));
+  if (!bird) return '';
+  const photo = bird.photo;
+  const label = photo ? `${name} · ${photo.author} · ${photo.license}` : name;
+  const initials = name.split(/\s+/).slice(0,2).map(word => word[0]).join('');
+  return `<a class="bird-portrait" title="${attr(label)}" aria-label="${attr(label)}" href="${attr(speciesHref(name))}">
+    ${photo ? `<img src="${attr(photo.url)}" alt="" loading="lazy">` : esc(initials)}</a>`;
+}
 
 const localClock = minutes => minutes == null ? null :
   `${pad(Math.floor(Math.round(minutes)/60)%24)}:${pad(Math.round(minutes)%60)}`;
@@ -69,17 +86,22 @@ async function records(day) {
   return row;
 }
 
-export async function loadAtlas() {
-  // Keep holes in the calendar. Limit parallel requests on slower connections.
-  const end = new Date(data.today + 'T12:00:00Z');
-  const dates = Array.from({length:28}, (_,i) =>
-    new Date(end.getTime() - (27-i)*86400000).toISOString().slice(0,10));
-  const days = [];
-  for (let i = 0; i < dates.length; i += 4) {
-    days.push(...await Promise.all(dates.slice(i, i+4).map(records)));
-  }
-  return {days};
+// The full, sparse calendar replaces one request per day. Day and recording
+// details remain lazy. Let an interrupted fetch be retried by this page.
+export function loadCalendar() {
+  if (!packed) packed = fetch(data.calendar).then(async response => {
+    if (!response.ok) throw Error('Calendar unavailable');
+    return expandCalendar(await response.json(), data);
+  }).catch(error => { packed = null; throw error; });
+  return packed;
 }
+export const loadPeriod = async n => ({days: (await loadCalendar()).days.slice(-n)});
+export const loadAtlas = () => loadPeriod(28);
+export const savedDay = day => data.recordingCount && calendar.has(day)
+  ? records(day) : Promise.resolve({species:[]});
+export const clockAction = 'Snapshot time';
+export const recorderTime = async () => ({day:data.today, now:data.generated.slice(11,16)});
+export const resetCalendar = () => { packed = null; };
 
 export async function loadJournal(day) {
   if (!/^\d{4}-\d\d-\d\d$/.test(day) || !calendar.has(day)) throw Error('Missing day');

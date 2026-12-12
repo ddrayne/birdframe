@@ -28,6 +28,8 @@ from typing import Callable
 
 from PIL import Image, features
 
+from birdframe.public_assets import write_public_assets
+from birdframe.public_calendar import calendar_payload
 from birdframe.public_data import day_version, observatory_data, season_data
 from birdframe.reliability import GEO_DEFAULT, assess, is_reliable, rarity_label
 from birdframe.rollup import CHARACTER_PHRASES
@@ -36,7 +38,6 @@ from birdframe.styles import slugify
 log = logging.getLogger("birdframe")
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "public_template"
-VIEW_DIR = TEMPLATE_DIR.parent / "web" / "static"
 IMAGE_WIDTHS = (480, 960, 1200)
 # Honoured by Cloudflare Pages and Netlify: a painting's files never change
 # once published (each has its own name), and the stylesheet and script are
@@ -384,22 +385,12 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
     def write_asset(name, content):
         _write_atomic(out_dir / "assets" / name, content)
         assets[name] = hashlib.sha256(content).hexdigest()[:10]
+        return assets[name]
 
-    # Share only the two read-only views. Bind their imports to the static
-    # archive adapter, never to the local dashboard's network or control code.
-    write_asset("chorus-core.js", (TEMPLATE_DIR / "chorus-core.js").read_bytes())
-    site_script = (TEMPLATE_DIR / "site.js").read_text()
-    site_script = site_script.replace("%%CHORUS_CORE%%", assets["chorus-core.js"])
-    stylesheets = [(TEMPLATE_DIR / "site.css").read_bytes()]
-    for view in ("atlas", "listening"):
-        script = (VIEW_DIR / "js" / "views" / f"{view}.js").read_text()
-        script = script.replace("'../core.js'", f"'./chorus-core.js?v={assets['chorus-core.js']}'")
-        write_asset(f"{view}.js", script.encode())
-        site_script = site_script.replace(f"%%{view.upper()}%%", assets[f"{view}.js"])
-        stylesheets.append((VIEW_DIR / f"{view}.css").read_bytes())
-    write_asset("site.css", b"\n".join(stylesheets))
-    write_asset("freshness.js", (TEMPLATE_DIR / "freshness.js").read_bytes())
-    write_asset("site.js", site_script.encode())
+    write_public_assets(write_asset)
+    calendar = calendar_payload(daily_payloads, now.date(), sun_lookup)
+    stamp = write_asset("calendar.json", json.dumps(calendar, separators=(",", ":")).encode())
+    site["calendar"] = f"assets/calendar.json?v={stamp}"
     # A small change marker lets an already-open page discover new editions
     # without downloading the whole journal every minute.
     unstamped = json.dumps([{k: v for k, v in site.items() if k not in ("generated", "builtAt")},
@@ -418,6 +409,7 @@ def build_site(store, styles, out_dir: Path, *, place: str = "Edinburgh",
         "%%TITLE%%": html.escape(title), "%%DESCRIPTION%%": html.escape(description),
         "%%OG_IMAGE%%": html.escape(og_image), "%%CSS_V%%": assets["site.css"],
         "%%JS_V%%": assets["site.js"], "%%FRESHNESS_V%%": assets["freshness.js"],
+        "%%ALMANAC_V%%": assets["almanac.js"],
         "%%DATA%%": data,
     }.items():
         page = page.replace(token, value)

@@ -1,4 +1,5 @@
-import {app, cachedApi, clearCache, esc, attr, num, dateLabel, playButton, speciesHref, routeIsCurrent} from '../core.js';
+import {loadCalendar, savedDay, recorderTime, resetCalendar, clockAction} from '../chorus-source.js';
+import {app, journalHref, esc, attr, num, dateLabel, playButton, speciesHref, routeIsCurrent} from '../core.js';
 import {portrait} from '../portraits.js';
 import {clockLabel, abbreviated, rgb} from '../relief-data.js';
 import {discover, speciesNote, contextFor, duration, monthName, regionalNote} from '../discoveries.js';
@@ -65,13 +66,13 @@ function shell(data,archive) {
     <div class="year-help"><p>Read clockwise by date and outwards from midnight. Higher ridges mean more detections.</p>
       <details><summary>Methods &amp; coverage</summary>
         <p>This is the recorder’s history up to 366 days. BirdNET matched ${voices.size} species on ${data.dates} of ${rows.length} dates at confirmed or probable level. A bird may trigger many detections. A peak can include background noise or misidentifications.</p>
-        <p>Measured listening time is available on ${data.tracked} dates, including partial days. Empty bins can reflect recorder gaps. Days without evidence are left open. Counts have no adjustment for listening effort.</p>
+        <p>${data.tracked?'Measured listening time is available on '+data.tracked+' dates, including partial days.':'Listening duration is unavailable for these dates.'} Empty bins can reflect recorder gaps. Days without evidence are left open. Counts have no adjustment for listening effort.</p>
         <p>Height and colour follow the square root of the count in each 15-minute interval, scaled to the current selection. Civil twilight, sunrise and sunset use the station’s location and local date. Clock changes can skip or repeat an hour. The saved clip is the day’s best available match and may be from another interval.</p>
         <p>Use ← → for dates and ↑ ↓ for quarters on the wheel. Each discovery links to its own method. Regional notes give context for interpreting the detections.</p>
       </details></div>
     <section class="year-calendar">
       <div class="year-section-heading"><h2>Month by month</h2>
-        <div><button id="yearNow">This hour</button><select id="yearMonth" aria-label="Calendar month">${data.months.map(m=>option(m.month,monthName(m.month)+' '+m.month.slice(0,4))).join('')}</select></div>
+        <div><button id="yearNow">${clockAction}</button><select id="yearMonth" aria-label="Calendar month">${data.months.map(m=>option(m.month,monthName(m.month)+' '+m.month.slice(0,4))).join('')}</select></div>
       </div>
       <div class="year-grid">
         <div class="year-month"><div id="yearMonthTitle"></div>
@@ -87,10 +88,10 @@ function shell(data,archive) {
   </article>`;
 }
 
-export async function renderAlmanac(token,params) {
+export async function renderAlmanac(token,params,onInterval) {
   if(!routeIsCurrent(token))return;
   const engine=import('../year-wheel.js').catch(()=>null);
-  const archive=await cachedApi('/api/almanac',60000);
+  const archive=await loadCalendar();
   if(!routeIsCurrent(token))return;
   const data=discover(archive.days,archive.place);
   const {rows,months,voices,notes}=data;
@@ -230,7 +231,7 @@ export async function renderAlmanac(token,params) {
     box.textContent='Finding clip…';
     clipTimer=setTimeout(async()=>{
       try{
-        const journal=await cachedApi('/api/journal/'+day,90000);
+        const journal=await savedDay(day);
         if(!alive()||revision!==ticket)return;
         const s=journal.species.find(s=>s.common_name===name);
         box.innerHTML=s?.clip_url?`${playButton(s.clip_url,name,abbreviated(day)+' · '+(s.clip_at||''),'listen-button')}<span>Day’s best clip<br>${esc(s.clip_at||'')}</span>`:'No saved clip';
@@ -254,12 +255,13 @@ export async function renderAlmanac(token,params) {
       <span>${info}${focus?' · '+esc(focus.name)+(bird?'':' ('+num(focus.slots[q])+')'):''}</span></div>`;
     const query=new URLSearchParams({q});
     if(focus)query.set('bird',focus.name);
-    el('Open').href=focus?'#listening/'+row.day+'?'+query:'#journal/'+row.day;
+    el('Open').href=focus?'#listening/'+row.day+'?'+query:journalHref(row.day);
     el('Date').value=row.i;el('Date').setAttribute('aria-valuetext',dateLabel(row.day));
     el('Quarter').value=q;el('Quarter').setAttribute('aria-valuetext',range(q));
     bestClip(focus?.name);
     chart?.select(row.day,q);
     monthView();sync();
+    onInterval?.(row,q);
   }
   function story(){
     const index=notes.indexOf(note);
@@ -372,13 +374,13 @@ export async function renderAlmanac(token,params) {
   el('Date').oninput=e=>pick({day:rows[+e.target.value].day,q});
   el('Quarter').oninput=e=>pick({day:row.day,q:+e.target.value});
   el('Now').onclick=async()=>{
-    const now=await cachedApi('/api/now',5000).catch(()=>null);
+    const now=await recorderTime().catch(()=>null);
     if(!alive())return;
 
     const local=now?.now?.slice(0,5)||archive.local_time;
     const target={day:archive.today,q:Math.floor(minutes(local)/15)};
     if(now?.day && now.day!==archive.today){
-      clearCache('/api/almanac');
+      resetCalendar();
       location.hash='almanac?'+new URLSearchParams({day:now.day,q:target.q});
       return;
     }

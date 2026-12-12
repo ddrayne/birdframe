@@ -5,11 +5,12 @@ import json
 from pathlib import Path
 import re
 
+from birdframe.public_assets import PUBLIC_FILES
+
 MANIFEST = ".birdframe-owned.json"
 FOLDERS = {"assets", "images", "art", "daily", "audio", "recordings", "birds"}
 SHELL = {"index.html", "version.json", "species.csv", "_headers", "og.jpg",
-         "freshness.json", "assets/freshness.js", "assets/site.js", "assets/site.css",
-         "assets/atlas.js", "assets/listening.js", "assets/chorus-core.js"}
+         "freshness.json", *(f"assets/{name}" for name in PUBLIC_FILES)}
 
 
 def _legacy(root: Path) -> set[str]:

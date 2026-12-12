@@ -97,7 +97,7 @@ export async function renderListening(token, date, params) {
     if (voice) choices.set('bird', voice.common_name);
     if (target !== null) choices.set('q', target);
     const atlas = app.querySelector('.listening-top .btn');
-    atlas.href = '#atlas?' + new URLSearchParams({day: day.day, ...(voice && {bird: voice.common_name})});
+    atlas.href = '#atlas?' + new URLSearchParams({day: day.day, around: day.day, ...(target !== null && {q:target}), ...(voice && {bird: voice.common_name})});
     if (choices.size) history.replaceState(null, '', `#listening/${day.day}?${choices}`);
   }
 

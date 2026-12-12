@@ -141,7 +141,7 @@ export async function renderAtlas(token, params = new URLSearchParams()) {
   let rows = atlasRows(data?.days, bird);
   let selected = rows.some(row => row.day === params.get('day')) ? params.get('day') : rows.at(-1)?.day;
   let angle = 4.5;
-  let flat = params.get('view') === 'flat' || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  let flat = params.get('view') === 'flat' || params.get('projection') === 'flat' || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
   app.innerHTML = `<article class="page atlas-page">
     <header class="atlas-intro"><div><a href="#seasons" class="atlas-kicker">← Seasons</a><h1>The chorus <em>in relief</em></h1><p>Follow four weeks of calls as sunrise moves across the calendar.</p></div></header>
     <section class="atlas-panel" aria-labelledby="atlas-title">
@@ -161,9 +161,9 @@ export async function renderAtlas(token, params = new URLSearchParams()) {
     host.innerHTML = scene(rows, selected, angle, flat);
     mode.textContent = flat ? 'Relief view' : 'Flat view';
     if (typeof history !== 'undefined') {
-      const choices = new URLSearchParams({day: selected});
+      const choices = new URLSearchParams({view:'classic', day:selected});
       if (bird) choices.set('bird', bird);
-      if (flat) choices.set('view', 'flat');
+      if (flat) choices.set('projection', 'flat');
       history.replaceState(null, '', '#atlas?' + choices);
     }
     detailHost.innerHTML = detail(rows.find(row => row.day === selected), bird);
