@@ -24,7 +24,9 @@ export async function api(path, options = {}) {
   let body = null;
   try { body = await response.json(); } catch { body = null; }
   if (!response.ok) {
-    throw new Error(body?.error || body?.detail || `Request failed (${response.status})`);
+    const error = new Error(body?.error || body?.detail || `Request failed (${response.status})`);
+    error.fields = body?.fields;
+    throw error;
   }
   return body;
 }
@@ -136,66 +138,6 @@ export function setListening(ok, label = 'Listening') {
   const el = document.querySelector('#listenStatus');
   el.classList.toggle('problem', !ok);
   el.querySelector('span').textContent = label;
-}
-
-const audio = new Audio();
-let activeAudioButton = null;
-
-function resetAudioButton() {
-  if (activeAudioButton) {
-    activeAudioButton.classList.remove('playing');
-    activeAudioButton.textContent = activeAudioButton.classList.contains('listen-button') ? '▶ Play' : '▶';
-  }
-  activeAudioButton = null;
-}
-
-export function initAudio() {
-  const dock = document.querySelector('#audioDock');
-  const toggle = document.querySelector('#audioToggle');
-  const close = document.querySelector('#audioClose');
-  const progress = document.querySelector('#audioProgress');
-
-  document.addEventListener('click', event => {
-    const button = event.target.closest('[data-audio]');
-    if (!button) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const same = activeAudioButton === button;
-    if (same && !audio.paused) {
-      audio.pause();
-      return;
-    }
-    resetAudioButton();
-    activeAudioButton = button;
-    audio.src = button.dataset.audio;
-    document.querySelector('#audioTitle').textContent = button.dataset.audioTitle || 'Bird recording';
-    document.querySelector('#audioMeta').textContent = button.dataset.audioMeta || 'Your window';
-    dock.hidden = false;
-    button.classList.add('playing');
-    button.textContent = button.classList.contains('listen-button') ? 'Ⅱ Pause' : 'Ⅱ';
-    audio.play().catch(() => toast('That recording could not be played.'));
-  });
-
-  audio.addEventListener('play', () => {
-    toggle.textContent = 'Ⅱ';
-    toggle.setAttribute('aria-label', 'Pause recording');
-  });
-  audio.addEventListener('pause', () => {
-    toggle.textContent = '▶';
-    toggle.setAttribute('aria-label', 'Resume recording');
-    if (activeAudioButton) activeAudioButton.textContent = activeAudioButton.classList.contains('listen-button') ? '▶ Play' : '▶';
-  });
-  audio.addEventListener('timeupdate', () => {
-    progress.style.width = audio.duration ? `${audio.currentTime / audio.duration * 100}%` : '0';
-  });
-  audio.addEventListener('ended', () => {
-    resetAudioButton();
-    dock.hidden = true;
-  });
-  toggle.addEventListener('click', () => audio.paused ? audio.play() : audio.pause());
-  close.addEventListener('click', () => {
-    audio.pause(); audio.removeAttribute('src'); resetAudioButton(); dock.hidden = true;
-  });
 }
 
 export async function sendImageToFrame(id, button) {

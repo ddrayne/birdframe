@@ -22,14 +22,21 @@ gull, curlew, greenfinch and dunnock over the Edinburgh skyline.</em></p>
 
 ### The dashboard
 
-The dashboard is a personal field journal rather than a raw event monitor:
+Use the magnifying glass or **⌘K** (**Ctrl+K** on Windows or Linux) to
+find birds, dates and pages. The sun and moon switch between day and night.
+The dashboard follows your system appearance until you choose a theme in
+that browser. The Edinburgh cover illustrations are decorative. The actual
+birds heard at the window appear in the activity chart and species list.
 
-- **Today** is the living page: the latest voice, the day’s story and pulse,
-  first-ever visitors, saved recordings, and every detection in clear
-  confirmed / probable / tentative layers.
+- **Today** combines the day’s story, latest calls, artwork and recordings.
+  Pick a species in Daily activity and move across the chart, tap a bar or
+  use the arrow keys. **Explore** opens the leading voice for that quarter.
+  A single call's confidence can differ from the full day's evidence.
 - **Journal** reopens any listening day with its artwork, 15-minute
   soundscape, species-aware hourly rhythm, recordings, discoveries, and full
   roll call.
+- **Atlas** aligns four weeks of calls around sunrise. On phones, **More**
+  opens the complete navigation including Seasons and Patterns.
 - **Seasons** tells the longer story: a short written account of the season
   so far; who arrived, who went quiet and who passed through, with a
   week-by-week chart of every species; a “season clock” of every listening
@@ -48,16 +55,20 @@ The dashboard is a personal field journal rather than a raw event monitor:
   **Reimagine a day** can return to any listening date and reveal its acoustic
   fingerprint before painting another interpretation; and the **Style
   library** holds 21 editable, historically grounded and data-native
-  directions.
-  **Settings** keeps health and configuration out of the journal itself.
+  directions. Load earlier editions to extend the search beyond the newest
+  hundred prints. Filters apply to the editions loaded so far.
+- **Settings** opens on system health. Choose a category to make changes.
+  The save bar lists pending fields across categories. Saving applies only
+  those fields. Publishing, backups and unblocking are separate actions.
 
-Charts expose exact counts and species composition on hover or tap. The full
-archive remains visible throughout; filters derive views without changing or
-discarding stored detections.
+Select a bird portrait to see the full reference photograph, author, source
+and licence. These portraits come from the Mac or Pi's existing local
+Wikimedia cache. Initials appear when there is no credited photo. Recording
+playback starts on request. Use the player to pause, seek or replay a clip.
 
 ### Explore a day
 
-Choose **Today → Explore the calls**, or open a date in **Journal**. The
+Choose **Today → Listen back**, or open a date in **Journal**. The
 listening view pairs each edition with the detections for that date. Choose
 a bird and tap its clock or move the slider. The longest bar marks its busiest
 quarter-hour. Gold around the dial shows daylight. Playback uses the best

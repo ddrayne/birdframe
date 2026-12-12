@@ -80,6 +80,7 @@ class AppContext:
     text_client: object = None      # OpenAI client for the day-narration (or None)
     narration_model: str = DEFAULT_NARRATION_MODEL
     public_site: object = None      # public_site.SitePublisher when a public site is configured
+    photo_cache: Path | None = None  # existing credited Wikimedia pictures, if available
 
 
 def _assess_species(ctx, s, day=None):
@@ -124,6 +125,8 @@ def create_app(ctx: AppContext) -> FastAPI:
     from birdframe.seasons import SeasonArchive
     app = FastAPI(title="birdframe")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    from birdframe.web.portraits import mount_portraits
+    mount_portraits(app, ctx.photo_cache)
     # The archive folded day by day for the Seasons view, kept between visits.
     app.state.seasons = None
 
@@ -1084,12 +1087,17 @@ def create_app(ctx: AppContext) -> FastAPI:
                         headers={"Content-Disposition": "attachment; filename=birdframe-detections.csv"})
 
     @app.get("/api/history")
-    def history():
-        rows = ctx.store.recent_images(limit=100)
+    def history(before: int | None = Query(None, ge=0, le=2**63 - 1)):
+        # Omit before for the original time-ordered recent history; pass zero
+        # to start the ID-ordered archive, then follow next_before.
+        if before is None:
+            rows = ctx.store.recent_images(limit=100)
+        else:
+            rows, next_before = ctx.store.image_archive_page(before)
         # An acknowledgement doesn't establish what is physically visible.
-        posted = [r for r in rows if r.posted_at is not None]
+        posted = [r for r in rows if r.posted_at is not None] if not before else []
         on_frame_id = max(posted, key=lambda r: r.posted_at).id if posted else None
-        return {"frame_enabled": bool(getattr(ctx.config, "frame_url", "")), "images": [
+        result = {"frame_enabled": bool(getattr(ctx.config, "frame_url", "")), "images": [
             {"id": r.id, "generated_at": r.generated_at.isoformat(),
              "source_day": r.source_day or r.generated_at.strftime("%Y-%m-%d"),
              "style": r.style, "style_reason": r.style_reason,
@@ -1099,6 +1107,9 @@ def create_app(ctx: AppContext) -> FastAPI:
              "on_frame": None}
             for r in rows
         ]}
+        if before is not None:
+            result["next_before"] = next_before
+        return result
 
     @app.get("/api/image/{image_id}")
     def image(image_id: int, w: int | None = Query(None, ge=1, le=4000)):

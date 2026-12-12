@@ -1122,6 +1122,10 @@ class Store:
         r = self._conn.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
         if r is None:
             return None
+        return self._image_record(r)
+
+    @staticmethod
+    def _image_record(r: sqlite3.Row) -> ImageRecord:
         return ImageRecord(
             id=r["id"], generated_at=datetime.strptime(r["generated_at"], _ISO),
             path=r["path"], style=r["style"], prompt=r["prompt"],
@@ -1212,6 +1216,22 @@ class Store:
             "SELECT id FROM images ORDER BY generated_at DESC LIMIT ?", (limit,)
         ).fetchall()
         return [self.get_image(r["id"]) for r in rows]
+
+    def image_archive_page(self, before: int = 0, limit: int = 100
+                           ) -> tuple[list[ImageRecord], int | None]:
+        """Page by the integer primary key. Zero starts at the newest ID."""
+        if before:
+            rows = self._conn.execute(
+                "SELECT * FROM images WHERE id < ? ORDER BY id DESC LIMIT ?",
+                (before, limit + 1),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM images ORDER BY id DESC LIMIT ?", (limit + 1,)
+            ).fetchall()
+        more = len(rows) > limit
+        page = [self._image_record(row) for row in rows[:limit]]
+        return page, page[-1].id if more else None
 
     def mark_posted(self, image_id: int, when: datetime) -> None:
         with self._lock, self._conn:

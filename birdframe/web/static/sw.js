@@ -1,8 +1,9 @@
 // birdframe service worker — offline shell so the app opens even when the
 // Mac or Pi running it is briefly unreachable. Live data still needs the server.
-const CACHE = 'birdframe-v13';
+const CACHE = 'birdframe-v14';
 const SHELL = ['/', '/icon-192.png', '/manifest.webmanifest',
-  '/static/app.css?v=11', '/static/listening.css?v=11', '/static/atlas.css?v=11', '/static/js/app.js?v=11'];
+  '/static/window.css?v=12', '/static/trends.css?v=12', '/static/library.css?v=12', '/static/studio.css?v=12', '/static/player.css?v=12',
+  '/static/app.css?v=12', '/static/listening.css?v=12', '/static/atlas.css?v=12', '/static/js/app.js?v=12'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -10,7 +11,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+    Promise.all(keys.filter(k => k.startsWith('birdframe-') && k !== CACHE).map(k => caches.delete(k)))
   ).then(() => self.clients.claim()));
 });
 

@@ -1,76 +1,98 @@
 import {
-  api, cachedApi, app, attr, esc, num, percent, dateLabel, hourLabel, speciesHref,
-  tierBadge, playButton, pageHeader, routeIsCurrent, artImg, artLightbox,
+  api, cachedApi, app, attr, esc, num, percent, hourLabel, speciesHref,
+  tierBadge, playButton, routeIsCurrent, artImg, artLightbox, journalHref,
 } from '../core.js';
 import {areaChart, confidenceBars, hourBars} from '../charts.js';
-import {clipCards, reliabilityLegend, stats} from '../components.js';
+import {clipCards, portrait} from '../components.js';
 
-function speciesCard(species) {
-  return `<a class="species-card card" href="${speciesHref(species.common_name)}" data-name="${attr(species.common_name.toLowerCase())}" data-tier="${attr(species.tier)}">
-    <div><h2>${esc(species.common_name)}</h2><div class="scientific">${esc(species.scientific_name)}</div></div>
-    <div class="species-tags">${tierBadge(species.tier, species.reasons)}<span class="muted">${esc(species.rarity)}</span></div>
-    <div class="species-card-foot">
-      <div><b>${num(species.total)}</b><small>detections</small></div>
-      <div class="rhythm">${species.days} active days<br>peak ${hourLabel(species.peak_hour)}</div>
+const tiers = [['all', 'All'], ['confirmed', 'Confirmed'], ['probable', 'Probable'], ['tentative', 'Tentative']];
+const filters = {tier: 'all', sort: 'count', query: ''};
+const dateFormat = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
+const formatDate = day => dateFormat.format(new Date(day + 'T12:00:00'));
+const percentShare = share => percent(share, share < .01 ? 1 : 0);
+const styleName = style => style.replaceAll('-', ' ').replace(/^./, letter => letter.toUpperCase());
+
+function directoryRow(species) {
+  const name = species.common_name;
+  return `<li class="species-index-row">
+    <div class="species-index-photo">${portrait(species)}</div>
+    <div class="species-index-name">
+      <h2><a href="${speciesHref(name)}">${esc(name)}</a></h2>
+      <span class="scientific">${esc(species.scientific_name)}</span>
     </div>
-  </a>`;
+    <div class="species-index-evidence">${tierBadge(species.tier, species.reasons)}<small>${esc(species.rarity)}</small></div>
+    <div class="species-index-count"><b>${num(species.total)}</b><span class="species-index-count-unit"> detections</span><small>${num(species.days)} ${species.days === 1 ? 'day' : 'days'}</small></div>
+    <div class="species-index-date"><time datetime="${species.last_day}">${esc(formatDate(species.last_day))}</time>
+      <small>Peak ${esc(hourLabel(species.peak_hour))}</small></div>
+    <div class="species-index-play">${playButton(species.clip_url, name, 'Best saved recording from your window')}</div>
+  </li>`;
 }
 
 function directorySort(list, sort) {
-  const copy = [...list];
-  if (sort === 'name') copy.sort((a, b) => a.common_name.localeCompare(b.common_name));
-  else if (sort === 'recent') copy.sort((a, b) => b.last_day.localeCompare(a.last_day) || b.total - a.total);
-  else if (sort === 'new') copy.sort((a, b) => b.first_day.localeCompare(a.first_day) || b.total - a.total);
-  else if (sort === 'rarity') copy.sort((a, b) => a.geo - b.geo || b.total - a.total);
-  else copy.sort((a, b) => b.total - a.total);
-  return copy;
+  const byName = (a, b) => a.common_name.localeCompare(b.common_name);
+  const byCount = (a, b) => b.total - a.total || byName(a, b);
+  if (sort === 'name') return list.sort(byName);
+  if (sort === 'recent') return list.sort((a, b) => b.last_day.localeCompare(a.last_day) || byCount(a, b));
+  if (sort === 'new') return list.sort((a, b) => b.first_day.localeCompare(a.first_day) || byCount(a, b));
+  if (sort === 'rarity') return list.sort((a, b) => a.geo - b.geo || byCount(a, b));
+  return list.sort(byCount);
 }
 
 async function renderDirectory(token) {
-  const data = await cachedApi('/api/census', 20_000);
+  const {life_list: directory} = await cachedApi('/api/census', 20_000);
   if (!routeIsCurrent(token)) return;
-  const directory = data.life_list;
-  const tierCounts = Object.fromEntries(['confirmed', 'probable', 'tentative'].map(tier => [tier, directory.filter(s => s.tier === tier).length]));
+  const counts = new Map(tiers.map(([tier]) =>
+    [tier, tier === 'all' ? directory.length : directory.filter(s => s.tier === tier).length]));
 
-  app.innerHTML = `<article class="page">
-    ${pageHeader('The life list', 'Species', `Every voice birdframe has associated with a species—${directory.length} dossiers, each opening into rhythms, dates, recordings, confidence, companions, and artwork.`)}
-    ${stats([
-      {value: directory.length, label: 'species dossiers'},
-      {value: tierCounts.confirmed, label: 'confirmed'},
-      {value: tierCounts.probable, label: 'probable'},
-      {value: tierCounts.tentative, label: 'tentative'},
-    ])}
-    <div class="section-head"><div><div class="eyebrow">Find a voice</div><h2>Explore the life list</h2></div></div>
-    <div class="filter-bar card card-pad">
-      <label class="search"><span class="sr-only">Search species</span><input id="speciesSearch" type="search" placeholder="Search common or scientific name…" autocomplete="off"></label>
-      <div class="segmented" id="directoryTier" aria-label="Reliability filter">
-        <button class="active" data-tier="all">All</button><button data-tier="confirmed">Confirmed</button><button data-tier="probable">Probable</button><button data-tier="tentative">Tentative</button>
+  app.innerHTML = `<article class="page library-page">
+    <header class="library-heading">
+      <div><h1>Species</h1><p class="library-intro">A life list from the window. Open a species to find its recordings and listening history.</p></div>
+      <dl class="library-stats"><div><dt>Species recorded</dt><dd>${num(directory.length)}</dd></div></dl>
+    </header>
+    <section class="species-index" aria-labelledby="species-index-title">
+      <h2 id="species-index-title" class="sr-only">Life list</h2>
+      <div class="library-index-controls">
+        <label><span class="sr-only">Search common or scientific name</span>
+          <input id="speciesSearch" type="search" placeholder="Search common or scientific name" autocomplete="off" value="${attr(filters.query)}"></label>
+        <label class="library-sort"><span>Sort by</span><select id="speciesSort"><option value="count">Most detected</option><option value="name">A–Z</option><option value="recent">Last heard</option><option value="new">First heard recently</option><option value="rarity">Most unusual here</option></select></label>
       </div>
-      <select id="speciesSort" aria-label="Sort species"><option value="count">Most detected</option><option value="name">A–Z</option><option value="recent">Heard most recently</option><option value="new">Newest to the journal</option><option value="rarity">Most unusual here</option></select>
-    </div>
-    <div style="margin-top:13px">${reliabilityLegend()}</div>
-    <div class="section-note" id="directoryCount" style="margin:15px 0 0"></div>
-    <div class="species-directory" id="speciesDirectory"></div>
+      <div class="library-index-tabs" id="directoryTier" role="group" aria-label="Filter by reliability">
+        ${tiers.map(([tier, label]) => `<button type="button" data-tier="${tier}" aria-pressed="${filters.tier === tier}">${label} <span>${num(counts.get(tier))}</span></button>`).join('')}
+      </div>
+      <p class="species-index-countline library-muted" id="directoryCount" aria-live="polite"></p>
+      <div class="species-index-columns" aria-hidden="true">
+        <span>Species</span><span>Reliability</span><span>Detections</span><span>Last heard</span>
+      </div>
+      <ul id="speciesDirectory" class="species-index-list"></ul>
+    </section>
   </article>`;
 
-  let tier = 'all';
   const search = document.querySelector('#speciesSearch');
   const sort = document.querySelector('#speciesSort');
   const host = document.querySelector('#speciesDirectory');
-  const draw = () => {
-    const query = search.value.trim().toLowerCase();
-    const filtered = directorySort(directory.filter(s =>
-      (tier === 'all' || s.tier === tier) && (!query || s.common_name.toLowerCase().includes(query) || s.scientific_name.toLowerCase().includes(query))), sort.value);
-    host.innerHTML = filtered.length ? filtered.map(speciesCard).join('') : '<div class="empty">No species match those filters.</div>';
-    document.querySelector('#directoryCount').textContent = `${filtered.length} of ${directory.length} species`;
-  };
-  search.addEventListener('input', draw);
-  sort.addEventListener('change', draw);
-  document.querySelector('#directoryTier').addEventListener('click', event => {
+  const countline = document.querySelector('#directoryCount');
+  const tierBar = document.querySelector('#directoryTier');
+  sort.value = filters.sort;
+
+  function draw() {
+    const query = filters.query.trim().toLocaleLowerCase();
+    const shown = directorySort(directory.filter(s =>
+      (filters.tier === 'all' || s.tier === filters.tier) && (!query ||
+        s.common_name.toLocaleLowerCase().includes(query) ||
+        s.scientific_name.toLocaleLowerCase().includes(query))), filters.sort);
+    host.innerHTML = shown.length ? shown.map(directoryRow).join('') : '<li class="empty">No species match these filters.</li>';
+    countline.textContent = shown.length === directory.length
+      ? num(directory.length) + ' species'
+      : num(shown.length) + ' of ' + num(directory.length) + ' species';
+  }
+
+  search.addEventListener('input', () => { filters.query = search.value; draw(); });
+  sort.addEventListener('change', () => { filters.sort = sort.value; draw(); });
+  tierBar.addEventListener('click', event => {
     const button = event.target.closest('button[data-tier]');
     if (!button) return;
-    tier = button.dataset.tier;
-    document.querySelectorAll('#directoryTier button').forEach(el => el.classList.toggle('active', el === button));
+    filters.tier = button.dataset.tier;
+    tierBar.querySelectorAll('button').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
     draw();
   });
   draw();
@@ -78,120 +100,193 @@ async function renderDirectory(token) {
 
 function rangeLinks(name, days) {
   const ranges = [[null, 'All time'], [7, '7 days'], [30, '30 days'], [90, '90 days']];
-  return `<div class="segmented" aria-label="Species date range">${ranges.map(([value, label]) => {
-    const query = value ? `?days=${value}` : '';
-    return `<a class="${String(value ?? '') === String(days ?? '') ? 'active' : ''}" href="${speciesHref(name, query)}">${label}</a>`;
-  }).join('')}</div>`;
+  if (days && !ranges.some(([value]) => value === days)) ranges.push([days, days + ' days']);
+  return `<nav class="library-range-links" aria-label="Species date range">${ranges.map(([value, label]) =>
+    `<a ${value === days ? 'aria-current="page"' : ''} href="${speciesHref(name, value ? '?days=' + value : '')}">${label}</a>`).join('')}</nav>`;
 }
 
-function insight(d) {
-  const peak = d.hours.indexOf(Math.max(...d.hours));
-  const share = percent(d.share, d.share < .01 ? 1 : 0);
-  const clip = d.clips.length ? ` There ${d.clips.length === 1 ? 'is' : 'are'} ${d.clips.length} saved ${d.clips.length === 1 ? 'recording' : 'recordings'} to revisit.` : '';
-  return `${d.common_name} accounts for ${share} of detections in this range, with the strongest hourly concentration around ${hourLabel(peak)}. It was detected on ${d.days} recorded ${d.days === 1 ? 'day' : 'days'}.${clip}`;
+function dailyTable(dossier) {
+  if (!dossier.daily.length) return '<div class="empty">No days with detections in this range.</div>';
+  const clips = new Map(dossier.clips.map(clip => [clip.day, clip]));
+  const rows = [...dossier.daily].reverse();
+  const show = (items, hidden = false) => `<tbody ${hidden ? 'id="speciesEarlierDays" hidden' : ''}>${items.map(row => {
+    const clip = clips.get(row.day);
+    return `<tr>
+      <td><a href="${journalHref(row.day)}"><time datetime="${row.day}">${esc(formatDate(row.day))}</time></a></td>
+      <td>${esc(row.first_time)}–${esc(row.last_time)}</td><td class="number">${num(row.detections)}</td>
+      <td class="number">${percent(row.best_confidence)}</td><td>${clip ? playButton(clip.url, dossier.common_name + ' on ' + row.day) : '—'}</td>
+    </tr>`;
+  }).join('')}</tbody>`;
+  return `<div class="library-table-scroll"><table class="day-table">
+    <thead><tr><th scope="col">Date</th><th scope="col">Span</th><th scope="col" class="number">Detections</th>
+      <th scope="col" class="number">Best match</th><th scope="col">Clip</th></tr></thead>
+    ${show(rows.slice(0, 10))}${rows.length > 10 ? show(rows.slice(10), true) : ''}
+  </table></div>
+  ${rows.length > 10 ? `<button id="speciesMoreDays" type="button" class="btn secondary small" aria-controls="speciesEarlierDays" aria-expanded="false">Show all ${num(rows.length)} days</button>` : ''}`;
 }
 
-function dailyTable(d) {
-  const clips = new Map(d.clips.map(clip => [clip.day, clip]));
-  const rows = [...d.daily].reverse();
-  return `<div style="overflow:auto"><table class="day-table"><thead><tr><th>Date</th><th>Span</th><th class="number">Detections</th><th class="number">Best</th><th>Clip</th></tr></thead>
-    <tbody>${rows.map(row => {
-      const clip = clips.get(row.day);
-      return `<tr><td><a href="#journal/${row.day}">${esc(dateLabel(row.day, 'short'))}</a></td><td>${esc(row.first_time)}–${esc(row.last_time)}</td><td class="number">${num(row.detections)}</td><td class="number">${Math.round(row.best_confidence * 100)}%</td><td>${clip ? playButton(clip.url, `${d.common_name} on ${row.day}`) : '—'}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+function observations(dossier) {
+  if (!dossier.observations.length) return '';
+  return `<details class="library-disclosure">
+    <summary>Recent raw matches</summary>
+    <p class="library-muted">Individual BirdNET matches, newest first.</p>
+    <div class="observation-list">${dossier.observations.map(row => `<div class="observation">
+      <time datetime="${attr(row.ts)}">${esc(row.ts.replace('T', ' '))}</time>
+      <span>BirdNET match</span><b class="mono">${percent(row.confidence)}</b>
+    </div>`).join('')}</div>
+  </details>`;
 }
 
-function observations(d) {
-  if (!d.observations.length) return '<div class="empty">No observation rows in this range.</div>';
-  return `<div class="observation-list" id="observationList">${d.observations.map(row => `<div class="observation">
-    <time>${esc(row.ts.replace('T', ' '))}</time><span>BirdNET match</span><b class="mono">${Math.round(row.confidence * 100)}%</b>
+function companions(dossier) {
+  if (!dossier.companions.length) return '<p class="library-muted">No overlapping detections in this range.</p>';
+  return `<div class="companion-list">${dossier.companions.map(item => `<div class="companion">
+    <div><a href="${speciesHref(item.common_name)}">${esc(item.common_name)}</a><small><i>${esc(item.scientific_name)}</i></small></div>
+    <div>${item.tier ? tierBadge(item.tier) : ''}<small>${num(item.shared_windows)} shared ${item.shared_windows === 1 ? 'interval' : 'intervals'}</small></div>
   </div>`).join('')}</div>`;
 }
 
-function companions(d) {
-  if (!d.companions.length) return '<div class="empty">No overlapping 15-minute soundscapes in this range.</div>';
-  return `<div class="companion-list">${d.companions.map(item => `<div class="companion"><div>
-    <a href="${speciesHref(item.common_name)}">${esc(item.common_name)}</a><small>${esc(item.scientific_name)}</small></div>
-    <div style="text-align:right">${item.tier ? tierBadge(item.tier) : ''}<small>${num(item.shared_windows)} shared windows</small></div>
-  </div>`).join('')}</div>`;
+function artworks(dossier) {
+  if (!dossier.images.length) return '';
+  return `<section class="library-section">
+    <h2>Pictures featuring ${esc(dossier.common_name)}</h2>
+    <div class="art-strip">${dossier.images.map(image => {
+      const date = image.source_day || image.generated_at.slice(0, 10);
+      const style = styleName(image.style);
+      return `<figure class="library-art-tile"><button type="button" class="library-art-button image-button"
+        data-lightbox="${artLightbox(image.id)}" data-alt="${attr(style)}" data-caption="${attr(formatDate(date) + ' · ' + style)}" aria-label="Enlarge ${attr(style)}">
+        ${artImg(image.id, 240, style)}</button>
+        <figcaption><a href="${journalHref(date)}">${esc(formatDate(date))}</a> · ${esc(style)}</figcaption>
+      </figure>`;
+    }).join('')}</div>
+  </section>`;
 }
 
-function artworks(d) {
-  if (!d.images.length) return '';
-  return `<section><div class="section-head"><div><div class="eyebrow">In the picture archive</div><h2>Artwork appearances</h2><p>Pictures whose stored roll call includes ${esc(d.common_name)}.</p></div></div>
-    <div class="art-strip">${d.images.map(image => `<button type="button" class="art-tile image-button" style="border:0;background:none;padding:0;text-align:left" data-lightbox="${artLightbox(image.id)}" data-alt="${attr(image.style)} artwork" data-caption="${attr(image.generated_at.slice(0, 10) + ' · ' + image.style)}">
-      ${artImg(image.id, 240, `${image.style} artwork`)}<small>${esc(image.generated_at.slice(0, 10))} · ${esc(image.style)}</small></button>`).join('')}</div></section>`;
+function enrichDossier(token, dossier) {
+  const path = encodeURIComponent(dossier.scientific_name);
+  cachedApi('/api/bird/' + path, 86_400_000).then(wiki => {
+    if (!routeIsCurrent(token)) return;
+    if (wiki.extract || wiki.url) {
+      const naturalHistory = document.querySelector('#speciesNaturalHistory');
+      naturalHistory.innerHTML = `<h2>Natural history</h2>
+        ${wiki.extract ? `<p>${esc(wiki.extract.slice(0, 430))}${wiki.extract.length > 430 ? '…' : ''}</p>` : ''}
+        ${wiki.url ? `<a href="${attr(wiki.url)}" target="_blank" rel="noopener">Wikipedia <span aria-hidden="true">↗</span></a>` : ''}`;
+      naturalHistory.hidden = false;
+    }
+  }).catch(() => {});
+
+  cachedApi('/api/species-extra/' + path, 86_400_000).then(extra => {
+    if (!routeIsCurrent(token)) return;
+    if (extra.reference_audio) {
+      const reference = document.querySelector('#speciesReferenceRecording');
+      reference.innerHTML = `<span>Reference recording</span>
+        ${playButton(extra.reference_audio, dossier.common_name + ' · reference song', extra.reference_title || 'Reference recording', 'listen-button')}`;
+      reference.hidden = false;
+      reference.parentElement.hidden = false;
+    }
+    if (extra.range_map || extra.gbif_url) {
+      const range = document.querySelector('#speciesDistribution');
+      range.innerHTML = `<h2>Global distribution</h2>
+        ${extra.range_map ? `<img class="range-map" loading="lazy" src="${attr(extra.range_map)}" alt="Global distribution map for ${attr(dossier.common_name)}">` : ''}
+        <p>BirdNET’s local plausibility rating is <strong>${esc(dossier.rarity)}</strong>.</p>
+        ${extra.gbif_url ? `<a href="${attr(extra.gbif_url)}" target="_blank" rel="noopener">Explore GBIF occurrence records <span aria-hidden="true">↗</span></a>` : ''}`;
+      range.hidden = false;
+    }
+  }).catch(() => {});
 }
 
 async function renderDossier(token, name, days) {
-  const query = days ? `?days=${days}` : '';
-  const dossier = await api(`/api/species/${encodeURIComponent(name)}${query}`);
-  if (!routeIsCurrent(token)) return;
-  const [wiki, extra] = await Promise.all([
-    cachedApi(`/api/bird/${encodeURIComponent(dossier.scientific_name)}`, 86_400_000).catch(() => ({})),
-    cachedApi(`/api/species-extra/${encodeURIComponent(dossier.scientific_name)}`, 86_400_000).catch(() => ({})),
-  ]);
-  if (!routeIsCurrent(token)) return;
-  const peak = dossier.hours.indexOf(Math.max(...dossier.hours));
-  const portrait = wiki.thumbnail
-    ? `<img class="species-portrait" src="${attr(wiki.thumbnail)}" alt="${attr(dossier.common_name)}">`
-    : '<div class="species-portrait-placeholder" aria-hidden="true">♧</div>';
-  const rangeName = days ? `last ${days} days` : 'all time';
+  const path = '/api/species/' + encodeURIComponent(name);
+  let dossier;
+  try {
+    dossier = await api(path + (days ? '?days=' + days : ''));
+  } catch (error) {
+    if (!days || error.message !== 'not heard here') throw error;
+    if (!routeIsCurrent(token)) return;
+    // A narrow range with no hits still has the same species and lifetime record.
+    const lifetime = await cachedApi(path, 20_000);
+    dossier = {...lifetime, total: 0, days: 0, share: 0, daily: [], clips: [], companions: [], observations: [], clip_url: null};
+  }
 
-  app.innerHTML = `<article class="page">
-    <a class="back-link" href="#species">← All species</a>
-    <section class="species-hero card">
-      <div class="species-hero-copy">
-        <div class="eyebrow">Species dossier · rank #${dossier.rank || '—'} by detections</div>
+  if (!routeIsCurrent(token)) return;
+  const lifetime = dossier.lifetime ?? dossier;
+  const peak = dossier.total ? hourLabel(dossier.hours.indexOf(Math.max(...dossier.hours))) : '—';
+
+  app.innerHTML = `<article class="page library-page">
+    <nav class="journal-entry-nav" aria-label="Species navigation"><a href="#species">← All species</a></nav>
+    <header class="species-dossier-heading library-no-image">
+      <div>
         <h1>${esc(dossier.common_name)}</h1>
-        <div class="scientific">${esc(dossier.scientific_name)} · ${tierBadge(dossier.tier, dossier.reasons)}</div>
-        <p class="lede">${esc((wiki.extract || `A species heard at the Edinburgh window across ${dossier.days} recorded days.`).slice(0, 430))}${wiki.extract?.length > 430 ? '…' : ''}</p>
-        <div class="listen-pair">
-          ${dossier.clip_url ? playButton(dossier.clip_url, `${dossier.common_name} · your recording`, 'Best saved clip from your window', 'listen-button') : ''}
-          ${extra.reference_audio ? playButton(extra.reference_audio, `${dossier.common_name} · reference song`, extra.reference_title || 'Reference recording', 'listen-button') : ''}
-          ${wiki.url ? `<a class="btn secondary small" href="${attr(wiki.url)}" target="_blank" rel="noopener">Natural history ↗</a>` : ''}
+        <p class="species-latin"><i>${esc(dossier.scientific_name)}</i> ${tierBadge(dossier.tier, dossier.reasons)}</p>
+        <p class="species-lifetime">First heard <a href="${journalHref(lifetime.first_day)}">${esc(formatDate(lifetime.first_day))}</a>
+          <span>·</span> Last heard <a href="${journalHref(lifetime.last_day)}">${esc(formatDate(lifetime.last_day))}</a></p>
+        <div class="species-listen" ${dossier.clip_url ? '' : 'hidden'}>
+          ${dossier.clip_url ? `<div><span>Best window recording</span>${playButton(dossier.clip_url, dossier.common_name + ' · your recording', 'Best saved clip from your window', 'listen-button')}</div>` : ''}
+          <div id="speciesReferenceRecording" hidden></div>
         </div>
       </div>
-      ${portrait}
-      <div class="species-summary">
-        <div><b>${num(dossier.total)}</b><span>detections · ${rangeName}</span></div>
-        <div><b>${dossier.days}</b><span>days with detections</span></div>
-        <div><b>${percent(dossier.share, dossier.share < .01 ? 1 : 0)}</b><span>of all detections</span></div>
-        <div><b>${hourLabel(peak)}</b><span>peak hour</span></div>
-      </div>
+      <figure id="speciesDossierPortrait" class="species-dossier-portrait">${portrait(dossier)}</figure>
+    </header>
+
+    <section class="library-section species-activity">
+      <div class="library-range-head"><div><h2>Listening history</h2>
+        <p class="library-muted">Reliability and first and last dates cover the lifetime record.</p></div>${rangeLinks(name, days)}</div>
+
+      <dl class="library-stats">
+        <div><dt>Detections</dt><dd>${num(dossier.total)}</dd></div>
+        <div><dt>Days heard</dt><dd>${num(dossier.days)}</dd></div>
+        <div><dt>Share of detections</dt><dd>${percentShare(dossier.share)}</dd></div>
+        <div><dt>Peak hour</dt><dd>${peak}</dd></div>
+      </dl>
+      ${dossier.total ? `<div class="library-chart-grid">
+        <section class="library-chart-panel"><h3>Day by day</h3>
+          <p class="library-muted">Daily totals on dates with detections.</p>
+          ${areaChart(dossier.daily, 'detections', {height: 175, label: dossier.common_name + ' detections by day'})}</section>
+        <section class="library-chart-panel"><h3>When it’s heard</h3>
+          <p class="library-muted">Detections by local hour.</p>
+          ${hourBars(dossier.hours, {height: 175, label: dossier.common_name + ' detections by hour'})}</section>
+      </div>` : '<p class="empty">No detections in this range. Choose a longer range above.</p>'}
     </section>
 
-    <div class="range-bar"><div><div class="eyebrow">Time range</div><div class="section-note">Charts and counts change; the reliability tier remains a lifetime assessment.</div></div>${rangeLinks(name, days)}</div>
-    <div class="insight">${esc(insight(dossier))}</div>
+    <section class="library-section">
+      <h2>Recordings from the window</h2>
+      <p class="library-muted">The clearest saved clip from each day.</p>
+      ${clipCards(dossier.clips)}
+    </section>
 
-    <div class="dossier-grid" style="margin-top:18px">
-      <section class="card dossier-section"><h2>Day by day</h2><p>Detection intensity on days when this species appeared.</p>${areaChart(dossier.daily, 'detections', {label: `${dossier.common_name} detections by day`})}</section>
-      <section class="card dossier-section"><h2>Confidence profile</h2><p>${num(dossier.total)} matches · average ${Math.round(dossier.avg_confidence * 100)}% · best ${Math.round(dossier.best_confidence * 100)}%</p>${confidenceBars(dossier.confidence_histogram)}</section>
-    </div>
+    <section class="library-section">
+      <h2>Detection journal</h2>
+      ${dailyTable(dossier)}
+      ${observations(dossier)}
+    </section>
 
-    <div class="dossier-grid" style="margin-top:18px">
-      <section class="card dossier-section"><h2>When it is heard</h2><p>Detections from ${rangeName}, grouped by hour.</p>${hourBars(dossier.hours, {label: `${dossier.common_name} detections by hour`})}</section>
-      <section class="card dossier-section"><h2>Soundscape companions</h2><p>Other species detected in the same 15-minute windows—not a claim of biological association.</p>${companions(dossier)}</section>
-    </div>
-
-    <section class="card dossier-section" style="margin-top:18px"><h2>The detection journal</h2><p>Every active day, with its span, evidence, and saved clip.</p>${dailyTable(dossier)}</section>
-
-    <div class="dossier-grid" style="margin-top:18px">
-      <section class="card dossier-section"><h2>Your recordings</h2><p>The clearest saved clip from each day.</p>${clipCards(dossier.clips)}</section>
-      <section class="card dossier-section"><h2>Recent raw matches</h2><p>Individual stored rows, newest first. Repetition reflects BirdNET analysis windows, not a bird count.</p>${observations(dossier)}</section>
-    </div>
-
-    ${(extra.range_map || extra.gbif_url) ? `<section class="card dossier-section" style="margin-top:18px"><h2>Where in the world</h2><p>External distribution context; your window data remains local.</p>
-      <div class="grid-2" style="align-items:center">${extra.range_map ? `<img class="range-map" loading="lazy" src="${attr(extra.range_map)}" alt="Global distribution map for ${attr(dossier.common_name)}">` : '<div></div>'}
-      <div><p class="muted">Compare the species’ global distribution with BirdNET’s local plausibility rating: <strong>${esc(dossier.rarity)}</strong>.</p>
-      ${extra.gbif_url ? `<a class="btn secondary" href="${attr(extra.gbif_url)}" target="_blank" rel="noopener">Explore occurrence records on GBIF ↗</a>` : ''}</div></div></section>` : ''}
+    ${dossier.total ? `<div class="library-chart-grid library-section">
+      <section><h2>Confidence profile</h2>
+        <p class="library-muted">${percent(dossier.avg_confidence)} average match · ${percent(dossier.best_confidence)} best match
+          ${dossier.rank ? `· #${dossier.rank} by lifetime detections` : ''}</p>
+        ${confidenceBars(dossier.confidence_histogram)}</section>
+      <section><h2>Soundscape companions</h2>
+        <p class="library-muted">Other species detected in the same 15-minute intervals.</p>
+        ${companions(dossier)}</section>
+    </div>` : ''}
 
     ${artworks(dossier)}
+
+    <section id="speciesNaturalHistory" class="library-section species-field-notes" hidden></section>
+    <section id="speciesDistribution" class="library-section species-field-notes" hidden></section>
   </article>`;
+
+  const more = document.querySelector('#speciesMoreDays');
+  more?.addEventListener('click', () => {
+    const rows = document.querySelector('#speciesEarlierDays');
+    rows.hidden = !rows.hidden;
+    more.setAttribute('aria-expanded', String(!rows.hidden));
+    more.textContent = rows.hidden ? 'Show all ' + num(dossier.daily.length) + ' days' : 'Show latest 10 days';
+  });
+  enrichDossier(token, dossier);
 }
 
 export async function renderSpecies(token, name = null, params = new URLSearchParams()) {
   if (!name) return renderDirectory(token);
-  const days = params.get('days') ? Number(params.get('days')) : null;
-  return renderDossier(token, name, days);
+  const days = Number(params.get('days'));
+  return renderDossier(token, name, Number.isInteger(days) && days >= 1 && days <= 3660 ? days : null);
 }

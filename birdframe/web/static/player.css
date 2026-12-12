@@ -1,0 +1,271 @@
+.audio-dock.recording-player {
+  --recording-pine: #142b23;
+  --recording-text: #fbf3e6;
+  --recording-muted: #c4c9bb;
+  --recording-accent: #eeaa79;
+  --recording-track: #6c8274;
+  --recording-played: 0%;
+  --recording-level: 100%;
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  z-index: 90;
+  width: min(650px, calc(100% - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right))));
+  display: grid;
+  grid-template: "play copy timeline volume close" auto / 44px minmax(100px, 1fr) minmax(140px, 1.4fr) 94px 44px;
+  align-items: center;
+  gap: 0 12px;
+  padding: 10px 10px 10px 12px;
+  background: var(--recording-pine);
+  color: var(--recording-text);
+  border: 1px solid #496252;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(10 22 16 / 38%);
+  backdrop-filter: none;
+  color-scheme: dark;
+  transform: translateX(-50%);
+}
+
+body:has(.recording-player:not([hidden])) {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+
+body:has(.recording-player:not([hidden])) .toast {
+  bottom: calc(94px + env(safe-area-inset-bottom));
+}
+
+.recording-player button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.recording-player button:hover {
+  background: rgb(255 255 255 / 12%);
+}
+
+.recording-player .recording-play {
+  grid-area: play;
+  color: #261710;
+  background: var(--recording-accent);
+}
+
+.recording-player .recording-play:hover {
+  background: #ffc092;
+}
+
+.recording-player button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.recording-play svg {
+  fill: currentColor;
+}
+
+.recording-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+.recording-copy strong,
+.recording-copy small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+}
+
+.recording-copy strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.recording-copy small {
+  color: var(--recording-muted);
+  font-size: 11px;
+}
+
+.recording-copy small:not(:empty) {
+  margin-top: 3px;
+}
+
+[data-playback-error] .recording-copy .recording-status {
+  color: var(--recording-accent);
+  white-space: normal;
+}
+
+.recording-timeline {
+  grid-area: timeline;
+  min-width: 0;
+}
+
+.recording-seek {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 32px;
+}
+
+.recording-line,
+.recording-wave {
+  grid-area: 1 / 1;
+  width: 100%;
+  pointer-events: none;
+}
+
+.recording-line {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right,
+    var(--recording-accent) var(--recording-played), var(--recording-track) var(--recording-played));
+}
+
+.recording-wave {
+  display: none;
+  height: 30px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 1.15;
+}
+
+[data-waveform] .recording-wave { display: block; }
+[data-waveform] .recording-line { visibility: hidden; }
+.recording-wave-rest { stroke: var(--recording-track); }
+.recording-wave-played { stroke: var(--recording-accent); }
+
+.recording-times {
+  display: flex;
+  justify-content: space-between;
+  color: var(--recording-muted);
+  font: 10px/1.15 var(--mono, monospace);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.recording-player input[type="range"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  margin: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.recording-player .recording-position {
+  z-index: 1;
+  grid-area: 1 / 1;
+  height: 32px;
+}
+
+.recording-player .recording-position:disabled {
+  visibility: hidden;
+}
+
+.recording-player input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: transparent;
+}
+
+.recording-player input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: transparent;
+}
+
+.recording-player input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border: 2px solid var(--recording-text);
+  border-radius: 50%;
+  background: var(--recording-accent);
+}
+
+.recording-player input[type="range"]::-moz-range-thumb {
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--recording-text);
+  border-radius: 50%;
+  background: var(--recording-accent);
+}
+
+.recording-volume {
+  grid-area: volume;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.recording-volume .recording-mute {
+  flex: 0 0 34px;
+  width: 34px;
+}
+
+.recording-volume .recording-level {
+  height: 28px;
+}
+
+.recording-volume .recording-level::-webkit-slider-runnable-track {
+  background: linear-gradient(to right,
+    var(--recording-accent) var(--recording-level), var(--recording-track) var(--recording-level));
+}
+
+.recording-volume .recording-level::-moz-range-track {
+  background: linear-gradient(to right,
+    var(--recording-accent) var(--recording-level), var(--recording-track) var(--recording-level));
+}
+
+.recording-player .recording-close {
+  grid-area: close;
+  color: var(--recording-muted);
+}
+
+.recording-close svg,
+.recording-mute svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.recording-player :focus-visible {
+  outline: 2px solid var(--recording-text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .audio-dock.recording-player {
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    grid-template:
+      "play copy close" 44px
+      "timeline timeline timeline" auto
+      / 44px minmax(0, 1fr) 44px;
+    gap: 2px 10px;
+    padding: 8px 9px 9px;
+  }
+
+  .recording-timeline { margin-inline: 4px; }
+  .recording-seek, .recording-player .recording-position { min-height: 36px; }
+  .recording-volume { display: none; }
+
+  body:has(.recording-player:not([hidden])) {
+    padding-bottom: calc(190px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.recording-player:not([hidden])) .toast {
+    bottom: calc(188px + env(safe-area-inset-bottom));
+  }
+}

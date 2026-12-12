@@ -1,0 +1,143 @@
+.trends-page {
+  --trends-top: calc(72px + env(safe-area-inset-top));
+}
+
+.trends-jump {
+  position: sticky;
+  top: var(--trends-top);
+  z-index: 10;
+  margin: 22px 0 18px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.trends-jump-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.trends-jump button,
+.trends-jump select,
+.chronicle-filter select {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.trends-jump button:hover {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--accent, var(--forest));
+}
+
+.trends-jump-select {
+  display: none;
+}
+
+.trends-page .trend-section,
+.trends-page .season-section {
+  scroll-margin-top: calc(var(--trends-top) + 71px);
+}
+
+.trends-page .trend-section:focus,
+.trends-page .season-section:focus {
+  outline-offset: 4px;
+}
+
+.trend-section + .trend-section,
+.trend-highlights {
+  margin-top: 18px;
+}
+
+.trend-filter {
+  margin: 12px 0 8px;
+}
+
+.trends-page .trend-result {
+  margin: 0 0 8px;
+}
+
+.trend-notes {
+  margin-top: 18px;
+}
+
+.trend-notes summary {
+  color: var(--ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.trend-notes summary:hover {
+  color: var(--accent, var(--forest));
+}
+
+.trends-page .season-story .season-lede {
+  margin-top: 0;
+}
+
+.chronicle-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin-top: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chronicle-filter label {
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.chronicle-filter select {
+  border-color: var(--line);
+  background: var(--surface-soft);
+}
+
+.chronicle-filter .trend-result {
+  margin: 0 0 0 auto;
+}
+
+@media (max-width: 760px) {
+  .trends-page {
+    --trends-top: env(safe-area-inset-top);
+  }
+
+  .trends-jump-buttons {
+    display: none;
+  }
+
+  .trends-jump-select {
+    display: block;
+    width: 100%;
+  }
+
+  .trends-jump-select, .chronicle-filter select {
+    font-size: 16px;
+  }
+
+  .trends-page .trend-filter .search {
+    min-width: 0;
+  }
+}
+
+.pattern-controls > div { min-width: 0; max-width: 100%; }
+.pattern-controls .tier-filter { gap: 6px; }
+.pattern-controls .tier-filter .tier { padding: 9px 12px; border-radius: 7px; border: 1px solid var(--line); }
+.pattern-controls .tier-filter input:checked + .tier { background: var(--forest-soft); border-color: var(--forest); }
+.pattern-controls .tier-filter input:focus-visible + .tier { outline: 2px solid var(--accent); }
+@media (max-width:430px) {
+  .pattern-controls.card { padding-inline: 12px; }
+  .pattern-controls .segmented a { padding-inline: 9px; }
+  .pattern-controls .tier-filter .tier { padding-inline: 7px; letter-spacing: .02em; font-size: 10px; }
+}

@@ -14,6 +14,16 @@ const SUGGESTIONS = {
   gemini_model: ['gemini-nano-banana-3', 'gemini-3-pro-image', 'gemini-3.1-flash-image'],
 };
 
+const sections = {
+  Overview: [],
+  Recording: ['Location', 'Detection', 'Live'],
+  Schedule: ['Posting', 'Live mode', 'Cost controls'],
+  Artwork: ['Image', 'Style'],
+  Frame: ['Frame'],
+  Storage: ['Storage'],
+};
+const sectionFor = name => Object.keys(sections).find(key => sections[key].includes(name)) || 'Overview';
+
 const TIME_FIELDS = new Set(['live_window_start', 'live_window_end']);
 
 function healthItem(ok, label, value) {
@@ -192,9 +202,13 @@ export async function renderSettings(token) {
     ? `${Number(signal.dynamic_rms_dbfs).toFixed(1)} dBFS changing signal`
     : 'waiting for a measured audio chunk';
 
-  app.innerHTML = `<article class="page">
-    ${pageHeader('Care and feeding', 'Settings', 'The journal’s controls live away from the act of exploration. Detection history is never changed by ordinary settings edits.')}
-    <section class="card card-pad"><div class="section-head" style="margin-top:0"><div><div class="eyebrow">System health</div><h2>birdframe right now</h2></div></div>
+  app.innerHTML = `<article class="page control-room">
+    ${pageHeader('Birdframe', 'Settings', '')}
+    <div class="control-layout">
+    <nav class="control-menu" aria-label="Settings categories">${Object.keys(sections).map(name =>
+      `<button type="button" data-category="${name}" aria-pressed="${name === 'Overview'}">${name}</button>`).join('')}</nav>
+    <div class="control-pane">
+    <section data-panel="Overview" class="card card-pad"><div class="section-head" style="margin-top:0"><div><h2>System health</h2></div></div>
       <div class="health-grid">
         ${healthItem(health.listening, 'Microphone', health.status)}
         ${healthItem(!audio.restart_required, 'Audio watchdog', `${audio.stream_restarts || 0} reconnects · ${audio.automatic_unmutes || 0} mute repairs · ${signalLabel}`)}
@@ -207,26 +221,31 @@ export async function renderSettings(token) {
       </div>
     </section>
 
-    ${publicSiteCard(health.public_site)}
+    <div data-panel="Overview">${publicSiteCard(health.public_site)}</div>
 
-    <section class="card card-pad" style="margin-top:18px"><div class="section-head" style="margin-top:0"><div><div class="eyebrow">Recovery</div><h2>Restore-ready database snapshots</h2><p>birdframe makes one consistent SQLite backup every day and keeps it for the configured retention period.</p></div></div>
+    <section class="card card-pad" data-panel="Overview Storage"><div class="section-head" style="margin-top:0"><div><h2>Database backups</h2><p>Birdframe saves one snapshot a day. Change the retention period in Storage.</p></div></div>
       <div class="button-row"><button type="button" class="btn secondary" id="backupNow">Back up now</button><span class="section-note" id="backupMessage">${health.backup_latest ? 'Latest: ' + esc(health.backup_latest) : 'No snapshot yet.'}</span></div>
     </section>
 
-    <form id="settingsForm" style="margin-top:18px">
-      <div class="settings-groups">${settings.groups.map(group => `<section class="settings-group card"><h2>${esc(group.name)}</h2>${group.fields.map(settingField).join('')}</section>`).join('')}</div>
-      <div class="button-row" style="margin-top:18px"><button type="submit" class="btn">Save settings</button><span class="section-note" id="settingsMessage"></span></div>
+    <form id="settingsForm">
+      <div class="settings-groups">${settings.groups.map(group => `<section class="settings-group card" data-panel="${sectionFor(group.name)}"><h2>${esc(group.name)}</h2>${group.fields.map(settingField).join('')}</section>`).join('')}</div>
+
     </form>
 
-    <div class="grid-2" style="margin-top:18px">
-      <section class="card card-pad"><div class="eyebrow">Detection vetoes</div><h2 style="font:500 24px var(--serif)">Species marked “not here”</h2>
-        <p class="muted">Vetoes stop future detection. The redesigned journal does not offer destructive history controls while exploring data.</p>
+      <section class="card card-pad" data-panel="Recording"><h2 style="font:500 24px var(--serif)">Species marked “not here”</h2>
+        <p class="muted">Select a name to allow future detections again. This takes effect immediately.</p>
         <div class="blocked-list" id="blockedList">${blocked.blocked_species.length ? blocked.blocked_species.map(name => `<button type="button" class="blocked-chip" data-unblock="${attr(name)}" title="Allow future detections of ${attr(name)}">${esc(name)} ×</button>`).join('') : '<span class="faint">No species are blocked.</span>'}</div>
       </section>
-      <section class="card card-pad"><div class="eyebrow">Artwork</div><h2 style="font:500 24px var(--serif)">Picture tools have their own room</h2>
+      <section class="card card-pad" data-panel="Artwork"><h2 style="font:500 24px var(--serif)">Picture studio</h2>
         <p class="muted">Generate editions, manage visual styles, review the archive, and send a chosen picture to the shared frame.</p>
         <div class="button-row"><a class="btn secondary" href="#pictures/reimagine">Reimagine a day</a><a class="btn secondary" href="#pictures/library">Style library</a></div>
       </section>
+    </div>
+    </div>
+    <div class="control-save" hidden>
+      <span id="settingsMessage" role="status"></span>
+      <button type="button" class="text-link" id="undoSettings">Discard</button>
+      <button type="submit" form="settingsForm" class="btn">Save settings</button>
     </div>
   </article>`;
 
@@ -234,20 +253,78 @@ export async function renderSettings(token) {
   document.querySelector('#setting-openai_model')?.addEventListener('input', event => {
     event.target.closest('.field').querySelector('small').textContent = modelNote(event.target.value.trim());
   });
-  document.querySelector('#settingsForm').addEventListener('submit', async event => {
+  const form = app.querySelector('#settingsForm');
+  const controls = [...form.querySelectorAll('[data-key]')];
+  const values = () => Object.fromEntries(controls.map(el => [el.dataset.key, el.value]));
+  const baseline = values();
+  const bar = app.querySelector('.control-save');
+  const message = bar.querySelector('#settingsMessage');
+  const menu = app.querySelector('.control-menu');
+  const categories = [...menu.querySelectorAll('button')];
+  let saving = false;
+  function select(name) {
+    for (const panel of app.querySelectorAll('[data-panel]')) {
+      panel.hidden = !panel.dataset.panel.split(' ').includes(name);
+    }
+    categories.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.category === name)));
+  }
+  select('Overview');
+  menu.onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    select(button.dataset.category);
+    window.scrollTo({top: 0, behavior: 'instant'});
+  };
+  const changes = () => Object.fromEntries(Object.entries(values()).filter(([key, value]) => value !== baseline[key]));
+  function changed() {
+    if (saving) return;
+    const keys = Object.keys(changes());
+    const groups = new Set();
+    controls.forEach(control => {
+      const dirty = keys.includes(control.dataset.key);
+      control.closest('.field').classList.toggle('changed', dirty);
+      if (dirty) groups.add(control.closest('[data-panel]').dataset.panel);
+    });
+    categories.forEach(b => b.classList.toggle('changed', groups.has(b.dataset.category)));
+    bar.hidden = !keys.length;
+    message.textContent = keys.map(k => k.replaceAll('_', ' ')).join(' · ');
+  }
+  for (const type of ['input', 'change']) form.addEventListener(type, changed);
+  form.addEventListener('click', event => {
+    if (event.target.closest('.preset-chip, #addSlot, .slot-remove')) changed();
+  });
+  form.addEventListener('invalid', event => select(event.target.closest('[data-panel]').dataset.panel), true);
+  bar.querySelector('#undoSettings').onclick = () => renderSettings(token).catch(error => toast(error.message));
+  form.addEventListener('submit', async event => {
     event.preventDefault();
-    const body = {};
-    document.querySelectorAll('[data-key]').forEach(control => { body[control.dataset.key] = control.value; });
-    const message = document.querySelector('#settingsMessage');
+    const body = changes();
+    if (saving || !Object.keys(body).length) return;
+    saving = true;
+    bar.querySelectorAll('button').forEach(b => b.disabled = true);
     message.textContent = 'Saving…';
     try {
       const result = await api('/api/settings', formBody(body));
-      const count = result.saved.length;
-      message.textContent = count
-        ? `Saved ${count} ${count === 1 ? 'setting' : 'settings'}${result.restart_required?.length ? ` · restart needed for ${result.restart_required.join(', ').replaceAll('_', ' ')}` : ''}.`
-        : 'Nothing had changed.';
-      toast(count ? 'Settings saved.' : 'Settings unchanged.');
-    } catch (error) { message.textContent = error.message; }
+      if (!routeIsCurrent(token)) return;
+      Object.assign(baseline, body);
+      const restart = result.restart_required || [];
+      toast(restart.length ? 'Saved. Restart needed for ' + restart.join(', ').replaceAll('_', ' ') + '.' : 'Settings saved.', 6000);
+      saving = false;
+      changed();
+    } catch (error) {
+      const invalid = Object.entries(error.fields || {})[0];
+      if (invalid) {
+        const [key, issue] = invalid;
+        const control = controls.find(c => c.dataset.key === key);
+        if (control) {
+          select(control.closest('[data-panel]').dataset.panel);
+          control.closest('.field').querySelector('input:not([type=hidden]), select')?.focus();
+        }
+        message.textContent = key.replaceAll('_', ' ') + ' · ' + issue;
+      } else message.textContent = error.message;
+    } finally {
+      saving = false;
+      bar.querySelectorAll('button').forEach(b => b.disabled = false);
+    }
   });
   document.querySelector('#publishSite')?.addEventListener('click', async event => {
     const button = event.currentTarget, message = document.querySelector('#publishMessage');

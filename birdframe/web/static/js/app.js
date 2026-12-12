@@ -1,5 +1,7 @@
+import {initPlayer} from './player.js';
+import {initWindow} from './window.js';
 import {
-  api, state, loading, errorView, initAudio, initLightbox, stopPolling, setListening, routeIsCurrent,
+  api, state, loading, errorView, initLightbox, stopPolling, setListening, routeIsCurrent,
 } from './core.js';
 import {renderToday} from './views/today.js';
 import {renderJournal} from './views/journal.js';
@@ -25,9 +27,13 @@ function parseRoute() {
 
 function markNavigation(top) {
   document.querySelectorAll('[data-nav]').forEach(link => {
-    const section = top === 'atlas' && link.closest('.mobile-nav') ? 'seasons' : top;
-    link.classList.toggle('active', link.dataset.nav === section);
+    const active = link.dataset.nav === top;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   });
+  document.querySelector('#moreNav').classList.toggle('active', ['seasons', 'patterns', 'settings'].includes(top));
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
 }
 
 // Going back (swipe or back button) returns to where you were in a long list,
@@ -36,7 +42,11 @@ const scrollMemory = new Map();
 let shownHash = location.hash;
 let followedLink = false;
 document.addEventListener('click', event => {
-  if (event.target.closest('a[href^="#"]')) followedLink = true;
+  const link = event.target.closest('a[href^="#"]');
+  if (link?.hash === '#app') {
+    event.preventDefault();
+    document.querySelector('#app').focus();
+  } else if (link && link.hash !== location.hash) followedLink = true;
 }, true);
 
 async function renderRoute() {
@@ -53,7 +63,7 @@ async function renderRoute() {
   loading(route.top === 'species' && route.detail ? `Opening the ${route.detail} dossier…`
     : route.top === 'seasons' ? 'Reading the season…' : 'Reading the field journal…');
   window.scrollTo({top: 0, behavior: 'instant'});
-  document.title = `${route.detail || route.top} · birdframe`;
+  document.title = `${route.detail || route.top} · Birdframe`;
   try {
     if (route.top === 'today') await renderToday(token);
     else if (route.top === 'journal') await renderJournal(token, route.detail);
@@ -75,7 +85,8 @@ async function renderRoute() {
 }
 
 async function initialise() {
-  initAudio();
+  initPlayer();
+  initWindow();
   initLightbox();
   const healthToken = state.routeToken + 1;
   api('/api/health').then(health => {

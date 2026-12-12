@@ -1,0 +1,501 @@
+/* The private field journal and species index */
+.library-page {
+  --library-paper: var(--paper, var(--surface));
+  --library-muted: var(--muted, var(--ink-soft));
+  --library-accent: var(--accent, var(--gold));
+  --library-wash: color-mix(in srgb, var(--library-accent) 6%, var(--library-paper));
+  min-width: 0;
+}
+
+.library-page h1,
+.library-page h2,
+.library-page h3 {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-weight: 500;
+  margin: 0;
+}
+
+.library-page h1 {
+  font-size: clamp(48px, 7.1vw, 88px);
+  line-height: .97;
+  letter-spacing: -.05em;
+  overflow-wrap: anywhere;
+}
+
+.library-page h2 {
+  font-size: clamp(28px, 3.8vw, 42px);
+  line-height: 1.05;
+  letter-spacing: -.035em;
+}
+
+.library-page h3 { font-size: 21px; line-height: 1.18; }
+
+.library-intro {
+  max-width: 39em;
+  color: var(--library-muted);
+  font: 400 clamp(17px, 1.8vw, 21px)/1.5 var(--serif);
+  margin: 14px 0 0;
+}
+
+.library-intro a,
+.journal-feature-copy p a,
+.journal-firsts a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .16em; }
+
+.library-muted { color: var(--library-muted); }
+.library-kicker {
+  color: var(--library-accent);
+  font: 700 11px/1.3 var(--sans);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  margin: 0 0 11px;
+}
+
+.library-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 8px 0 25px;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.library-heading > .library-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px clamp(22px, 4vw, 54px);
+}
+
+.library-stats > div { display: flex; flex-direction: column-reverse; min-width: 0; }
+.library-stats dd {
+  color: var(--forest);
+  font: 500 clamp(26px, 4vw, 43px)/.98 var(--serif);
+  letter-spacing: -.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+  margin: 0 0 6px;
+}
+.library-stats dt { color: var(--library-muted); font: 600 12px/1.28 var(--sans); }
+
+.library-section {
+  min-width: 0;
+  margin-top: clamp(28px, 5vw, 54px);
+  padding-top: clamp(17px, 3vw, 26px);
+  border-top: 1px solid var(--line);
+}
+.library-section > .library-muted,
+.library-chart-panel > .library-muted { margin: 6px 0 16px; font-size: 13px; }
+
+.journal-feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  margin-top: 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--library-wash);
+}
+.journal-feature-copy { align-self: center; padding: clamp(23px, 5vw, 58px); }
+.journal-feature.library-no-image { grid-template-columns: 1fr; }
+.journal-feature h2 { font-size: clamp(47px, 6.2vw, 76px); }
+.journal-feature h2 a { color: inherit; }
+.journal-feature h2 a:hover { color: var(--forest); }
+.journal-feature-numbers {
+  color: var(--ink);
+  font: 600 14px/1.4 var(--sans);
+  margin: 10px 0 12px;
+}
+.journal-feature-numbers span,
+.journal-archive-copy strong span,
+.species-lifetime span { color: var(--library-accent); margin-inline: .2em; }
+.journal-feature .library-muted { max-width: 28em; margin: 0 0 17px; }
+.journal-feature .btn { width: max-content; max-width: 100%; }
+.journal-feature-art {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 16px;
+  background: color-mix(in srgb, var(--library-accent) 11%, var(--library-paper));
+  border-left: 1px solid var(--line);
+  border-radius: 0 12px 12px 0;
+}
+.journal-feature-art figure { width: min(100%, 244px); min-width: 0; margin: 0; }
+.journal-feature-pair { grid-template-columns: repeat(2, minmax(0, 210px)); justify-content: center; align-content: center; gap: 12px; }
+.journal-feature-pair figure:nth-child(2) { transform: translateY(5px); }
+.library-art-button {
+  display: block;
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  cursor: zoom-in;
+  border-radius: 8px;
+}
+.library-art-button img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3/4;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.library-page figcaption { color: var(--library-muted); font-size: 12px; line-height: 1.4; margin-top: 7px; }
+.library-art-tile { margin: 0; min-width: 0; }
+
+.journal-archive-layout {
+  display: grid;
+  grid-template-columns: minmax(235px, .85fr) minmax(0, 2fr);
+  align-items: start;
+  gap: clamp(23px, 4vw, 54px);
+  margin-top: 17px;
+}
+.journal-archive-calendar {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--library-wash);
+}
+.journal-month-control {
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr) 36px;
+  align-items: center;
+  gap: 5px;
+}
+.journal-month-control > button,
+.journal-month-control > select,
+.library-index-controls input,
+.library-index-controls select {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--library-paper);
+  color: var(--ink);
+}
+.journal-month-control button {
+  min-height: 36px;
+  padding: 0;
+  color: var(--forest);
+  font-weight: 700;
+  cursor: pointer;
+}
+.journal-month-control button:disabled { opacity: .35; cursor: default; }
+.journal-month-control select { min-width: 0; padding-inline: 6px; font-weight: 650; }
+.journal-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 12px 0 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.journal-calendar > * {
+  display: grid;
+  place-items: center;
+  min-height: 29px;
+  border-radius: 5px;
+  line-height: 1;
+}
+.journal-calendar-dow { color: var(--library-muted); font: 650 10px/1 var(--sans); }
+.journal-calendar a { font-size: 13px; font-weight: 650; background: color-mix(in srgb, var(--forest) 9%, var(--library-paper)); }
+.journal-calendar a:hover { color: var(--library-paper); background: var(--forest); }
+.journal-calendar a[aria-current="date"] { color: var(--library-paper); background: var(--library-accent); }
+.journal-calendar-empty { opacity: .52; color: var(--library-muted); font-size: 13px; }
+.journal-archive-calendar > p { margin: 6px 0 0; font-size: 12px; }
+.journal-month-count { margin: 0 0 7px; color: var(--library-muted); font-size: 12px; font-weight: 650; }
+.journal-archive ul,
+.species-index-list { list-style: none; margin: 0; padding: 0; }
+.journal-archive ul { border-top: 1px solid var(--line); }
+.journal-archive-row {
+  display: grid;
+  grid-template-columns: 77px minmax(0,1fr) 39px 15px;
+  gap: clamp(8px, 1.6vw, 17px);
+  align-items: center;
+  min-height: 81px;
+  padding: 9px 5px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.journal-archive-row:hover,
+.species-index-row:hover { background: var(--library-wash); }
+.journal-archive-row time b {
+  display: block;
+  font: 500 37px/.94 var(--serif);
+  letter-spacing: -.04em;
+  color: var(--forest);
+}
+.journal-archive-row time span { color: var(--library-muted); font-size: 11px; }
+.journal-archive-copy strong,
+.journal-archive-copy small { display: block; }
+.journal-archive-copy strong { font-size: 13px; }
+.journal-archive-copy small { color: var(--library-muted); font-size: 12px; margin-top: 2px; }
+.journal-archive-copy .journal-debuts { color: var(--library-accent); font-weight: 650; }
+.journal-archive-art img { display: block; width: 39px; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px; }
+.library-arrow { color: var(--library-accent); font-size: 16px; }
+
+.journal-entry-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 23px;
+  padding: 0 0 11px;
+  border-bottom: 1px solid var(--line);
+  color: var(--library-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.journal-entry-nav a { display: inline-flex; align-items: center; padding: 4px 0; }
+.journal-entry-nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.journal-entry-nav > div { display: flex; gap: clamp(10px, 2vw, 20px); }
+.journal-entry,
+.species-dossier-heading {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(170px,29%);
+  align-items: center;
+  gap: clamp(20px, 6vw, 80px);
+  padding: clamp(12px, 3vw, 32px) 0;
+}
+.journal-entry .btn { margin-top: 19px; }
+.journal-entry-art { margin: 0; width: 100%; max-width: 238px; justify-self: end; }
+.library-no-image { grid-template-columns: 1fr; }
+.journal-firsts { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 11px; max-width: 31em; }
+.journal-firsts p { margin: 3px 0 0; font-size: 13px; }
+.journal-entry + .library-stats { padding-block: 19px; border-block: 1px solid var(--line); }
+.journal-entry + .library-stats + .library-section,
+.species-activity { border-top: 0; padding-top: 0; margin-top: 30px; }
+.library-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(14px, 2.5vw, 28px); }
+.library-chart-panel {
+  min-width: 0;
+  padding: clamp(13px, 2vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--library-paper);
+}
+.library-chart-panel .chart { margin-top: 4px; }
+.library-disclosure {
+  margin-top: 14px;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--line);
+}
+.library-disclosure > summary {
+  cursor: pointer;
+  color: var(--forest);
+  font-weight: 650;
+  padding-block: 6px;
+}
+.library-disclosure[open] > summary { margin-bottom: 10px; }
+.library-rollcall .species-list { margin-top: 6px; }
+
+.library-index-controls {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 12px;
+  margin-top: 22px;
+}
+.library-index-controls input,
+.library-index-controls select { padding: 8px 10px; }
+.library-index-controls input::placeholder { color: var(--library-muted); opacity: 1; }
+.library-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--library-muted);
+  font-weight: 650;
+  font-size: 12px;
+}
+.library-index-tabs,
+.library-range-links { display: flex; flex-wrap: wrap; gap: 3px 13px; }
+.library-index-tabs { border-bottom: 1px solid var(--line); margin: 12px 0 0; }
+.library-index-tabs button,
+.library-range-links a {
+  display: block;
+  padding: 9px 4px;
+  color: var(--library-muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font: 650 13px/1.3 var(--sans);
+}
+.library-index-tabs button[aria-pressed="true"],
+.library-range-links a[aria-current="page"] { color: var(--forest); border-color: var(--library-accent); }
+.library-index-tabs button span { color: var(--library-muted); font-size: 11px; margin-left: 3px; }
+.library-index-tabs button:hover,
+.library-range-links a:hover { color: var(--forest); }
+.species-index-countline { margin: 13px 0 6px; font-size: 12px; }
+.species-index-columns,
+.species-index-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0,2fr) minmax(0,1fr) minmax(80px,.68fr) minmax(97px,.85fr) 36px;
+  gap: clamp(8px, 1.6vw, 18px);
+  align-items: center;
+}
+.species-index-row {
+  padding: 10px 5px;
+  min-height: 76px;
+  border-bottom: 1px solid var(--line);
+}
+.species-index-row .bird-portrait { width: 50px; height: 50px; }
+.species-index-columns {
+  padding: 4px 5px 7px;
+  border-bottom: 1px solid var(--line);
+  color: var(--library-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.species-index-columns > :first-child { grid-column: 1 / 3; }
+.species-index-name { overflow-wrap: anywhere; }
+.species-index-name h2 { font-size: clamp(19px, 2.7vw, 27px); letter-spacing: -.025em; }
+.species-index-name h2 a { color: var(--ink); }
+.species-index-name h2 a:hover,
+.species-index-name h2 a:focus-visible { color: var(--forest); text-decoration: underline; text-underline-offset: 3px; }
+.species-index-name .scientific,
+.species-index-row small { display: block; color: var(--library-muted); font-size: 11px; margin-top: 3px; }
+.species-index-count-unit { display: none; }
+.species-index-count b { color: var(--forest); font-size: 17px; font-variant-numeric: tabular-nums; }
+.species-index-date time { font-size: 12px; }
+.species-index-play { justify-self: end; }
+.species-index-list .empty { margin-top: 10px; }
+
+.species-dossier-heading { padding-top: 6px; }
+.species-dossier-heading h1 { font-size: clamp(48px, 6.6vw, 78px); }
+.species-dossier-heading .species-latin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  color: var(--library-muted);
+  font: 500 18px/1.25 var(--serif);
+  margin: 10px 0;
+}
+.species-lifetime { color: var(--library-muted); font-size: 13px; margin: 19px 0 0; }
+.species-lifetime a { font-weight: 650; }
+.species-listen { display: flex; flex-wrap: wrap; gap: 8px 13px; margin-top: 20px; }
+.species-listen > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 5px 7px 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--library-paper);
+  font-size: 12px;
+  font-weight: 650;
+}
+.species-listen .listen-button { padding: 5px 9px; }
+.species-dossier-portrait {
+  display: block;
+  width: 100%;
+  margin: 0;
+  position: relative;
+}
+.species-dossier-portrait img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5/4;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.library-range-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.library-range-head p { margin: 5px 0 0; font-size: 13px; }
+.species-activity .library-stats { border-block: 1px solid var(--line); margin: 12px 0 17px; padding: 16px 0; }
+.library-table-scroll { overflow-x: auto; margin: 12px 0 4px; }
+.library-table-scroll th,
+.library-table-scroll td { white-space: nowrap; }
+.library-table-scroll .day-table td:first-child { font-weight: 650; }
+.library-table-scroll .day-table tbody tr:last-child td { border-bottom: 1px solid var(--line); }
+#speciesMoreDays { margin-top: 8px; }
+.library-page .companion-list { gap: 0; }
+.library-page .companion > :last-child { text-align: right; }
+.library-page .art-strip { margin-top: 12px; }
+.species-field-notes p { max-width: 65ch; color: var(--library-muted); }
+.species-field-notes .range-map { display: block; width: min(100%, 450px); margin-top: 12px; }
+
+@media (max-width: 720px) {
+  .library-heading { align-items: start; flex-direction: column; gap: 14px; padding-bottom: 17px; }
+  .library-stats dd { font-size: 32px; }
+  .journal-feature { margin-top: 16px; grid-template-columns: minmax(0,1fr) minmax(0,.8fr); }
+  .journal-feature-copy { padding: 18px; }
+  .journal-feature-art { padding: 10px; }
+  .journal-feature-art figure { max-width: 160px; }
+  .journal-feature-pair { grid-template-columns: minmax(0,1fr); }
+  .journal-feature-pair > figure:nth-child(2) { display: none; }
+  .journal-archive-layout { grid-template-columns: minmax(0,1fr); gap: 17px; }
+  .journal-archive-calendar { max-width: 100%; }
+  .journal-calendar > * { min-height: 34px; }
+  .journal-entry,
+  .species-dossier-heading { grid-template-columns: minmax(0,1fr) minmax(130px,.48fr); gap: 16px; }
+  .library-no-image { grid-template-columns: 1fr; }
+  .journal-entry-art { max-width: 185px; }
+  .library-chart-grid { grid-template-columns: 1fr; }
+  .library-index-controls { grid-template-columns: 1fr; }
+  .library-sort { justify-content: start; }
+  .library-sort select { width: auto; }
+  .species-index-columns { display: none; }
+  .species-index-row {
+    grid-template-columns: 45px minmax(0,1fr) auto 34px;
+    grid-template-rows: auto auto;
+    gap: 4px 8px;
+    align-items: start;
+    min-height: 0;
+  }
+  .species-index-photo { grid-column: 1; grid-row: 1 / 3; }
+  .species-index-name { grid-column: 2; grid-row: 1; }
+  .species-index-row .bird-portrait { width: 41px; height: 41px; }
+  .species-index-count { grid-column: 3; grid-row: 1; text-align: right; }
+  .species-index-count b { font-size: 15px; }
+  .species-index-count-unit { display: inline; color: var(--library-muted); font-size: 10px; }
+  .species-index-evidence { grid-column: 2; grid-row: 2; }
+  .species-index-evidence small,
+  .species-index-date small { display: none; }
+  .species-index-date { grid-column: 3; grid-row: 2; text-align: right; }
+  .species-index-date time { font-size: 11px; color: var(--library-muted); }
+  .species-index-play { grid-column: 4; grid-row: 1 / 3; align-self: center; }
+  .library-page .observation { grid-template-columns: minmax(0,1fr) auto; }
+  .library-page .observation > span { display: none; }
+}
+
+@media (max-width: 485px) {
+  .journal-feature { grid-template-columns: minmax(0,1fr) minmax(105px,.67fr); align-items: stretch; }
+  .journal-feature-copy { padding: 14px 11px 14px 14px; align-self: center; }
+  .journal-feature h2 { font-size: clamp(33px, 9.5vw, 48px); }
+  .journal-feature-art { align-content: center; }
+  .journal-feature-art figcaption { font-size: 10px; text-align: center; }
+  .journal-feature-copy .library-muted { font-size: 12px; line-height: 1.4; }
+  .journal-feature-numbers { font-size: 12px; }
+  .journal-feature .btn { font-size: 12px; padding-inline: 11px; }
+  .journal-archive-row { grid-template-columns: 65px minmax(0,1fr) 32px 12px; }
+  .journal-archive-art img { width: 32px; }
+  .journal-nav-date { display: none; }
+  .journal-entry,
+  .species-dossier-heading { grid-template-columns: 1fr; }
+  .journal-entry-art,
+  .species-dossier-portrait { justify-self: start; }
+  .species-dossier-portrait { max-width: 250px; }
+  .library-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .library-index-tabs { gap: 0 7px; }
+  .library-index-tabs button { padding-inline: 2px; font-size: 12px; }
+}
+
+.species-dossier-portrait:has(button:disabled) { display: none; }
+.species-dossier-portrait .bird-portrait { width: 100%; height: auto; aspect-ratio: 5/4; border-radius: 10px; }
+.species-dossier-heading.library-no-image:has(.bird-portrait:enabled) { grid-template-columns: minmax(0,1fr) minmax(180px,32%); }
+@media (max-width:640px) {
+  .species-dossier-heading.library-no-image:has(.bird-portrait:enabled) { grid-template-columns: 1fr; }
+}

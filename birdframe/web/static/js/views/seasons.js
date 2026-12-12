@@ -44,16 +44,16 @@ const SECTIONS = [
   ['seasonVisitors', 'Visitors'], ['seasonRecords', 'Records'], ['seasonChronicle', 'Chronicle'],
 ];
 
-function sectionHead(eyebrow, title, description) {
-  return `<div class="section-head"><div><div class="eyebrow">${esc(eyebrow)}</div><h2>${esc(title)}</h2>${description ? `<p>${description}</p>` : ''}</div></div>`;
+function sectionHead(title, description = '') {
+  return `<div class="section-head"><div><h2>${esc(title)}</h2>${description ? `<p>${description}</p>` : ''}</div></div>`;
 }
 
 function story(data) {
   const [lede, ...rest] = data.story;
   return `<section class="season-story card">
-    <div class="eyebrow gold">The story so far</div>
     <p class="season-lede">${esc(lede || '')}</p>
-    ${rest.map(paragraph => `<p>${esc(paragraph)}</p>`).join('')}
+    ${rest.length ? `<details class="trend-notes"><summary>Read the season story</summary>
+      ${rest.map(paragraph => `<p>${esc(paragraph)}</p>`).join('')}</details>` : ''}
   </section>`;
 }
 
@@ -70,8 +70,8 @@ function movement(data) {
   const arrived = by('arrived').sort((a, b) => b.first.localeCompare(a.first));
   const departed = by('departed').sort((a, b) => b.last.localeCompare(a.last));
   const passing = by('passage').sort((a, b) => b.first.localeCompare(a.first));
-  return `<section class="season-section" id="seasonMovement">
-    ${sectionHead('Migration and movement', 'Comings and goings', 'Who arrived, who went quiet and who passed through, judged by how unlikely each silence is to be chance.')}
+  return `<section class="season-section" id="seasonMovement" tabindex="-1">
+    ${sectionHead('Comings and goings')}
     <div class="grid-3 movers">
       <section class="card card-pad mover"><div class="eyebrow">New arrivals</div><b>${arrived.length}</b>
         ${moverList(arrived, 'No newcomers yet.', row => `since ${short(row.first)} · heard on ${row.days === row.observed ? `all ${row.days}` : `${row.days} of ${row.observed}`} days`)}</section>
@@ -82,7 +82,7 @@ function movement(data) {
     </div>
     <section class="card dossier-section" style="margin-top:18px">
       <h2>The season chart</h2>
-      <p>Every well-supported species, week by week: stronger where it was heard on more of that week’s listening days; the number ending each row counts the days it was heard. Touch or hover a week for its days and detections.</p>
+      <p>Stronger colour means the bird was heard on more of that week’s listening days. Row totals count days heard.</p>
       ${seasonChart(data.species, data.weeks, GROUPS)}
     </section>
   </section>`;
@@ -138,11 +138,11 @@ function nightList(night) {
 function lightSection(data) {
   const light = data.light;
   if (!light) {
-    return `<section class="season-section" id="seasonLight">${sectionHead('Light and song', 'The chorus follows the sun', '')}
+    return `<section class="season-section" id="seasonLight" tabindex="-1">${sectionHead('Light and song')}
       <div class="empty">A few mornings of listening will show how the chorus keeps time with the sun.</div></section>`;
   }
-  return `<section class="season-section" id="seasonLight">
-    ${sectionHead('Light and song', 'The chorus follows the sun', 'Every quarter-hour of every listening day, shaded by how much was heard. The gold lines are sunrise and sunset; the other pair traces when the day birds got going and fell quiet, as a week’s median.')}
+  return `<section class="season-section" id="seasonLight" tabindex="-1">
+    ${sectionHead('Light and song', 'Every listening day by quarter-hour, with sunrise, sunset and weekly median times for the first and last voices.')}
     <section class="card dossier-section">
       <div id="seasonClock"></div>
       <div class="chart-legend" aria-hidden="true">
@@ -193,9 +193,9 @@ function voicesSection(data) {
           ${trends.falling.length ? trends.falling.map(row => voiceRow(row, false)).join('') : '<p class="faint">No voice has grown markedly quieter.</p>'}</section>
       </div>`
     : '<div class="empty">Changing voices need five weeks of listening: three to compare and two before them.</div>';
-  return `<section class="season-section" id="seasonVoices">
-    ${sectionHead('Lately', 'Changing voices', trends
-      ? `Detections a day over the last ${trends.recent_days} days (since ${esc(short(trends.since))}) against the season before, for birds heard throughout. More detections can mean more birds, or the same birds singing more.`
+  return `<section class="season-section" id="seasonVoices" tabindex="-1">
+    ${sectionHead('Changing voices', trends
+      ? `Daily detection rates since ${esc(short(trends.since))} (the last ${trends.recent_days} days) compared with earlier in the season.`
       : '')}
     ${body}
     <section class="card dossier-section" style="margin-top:18px"><h2>The chorus, week by week</h2>
@@ -216,12 +216,12 @@ function visitorRow(row, {doubtful = false} = {}) {
 
 function visitorsSection(data) {
   const {notable, doubtful, doubtful_total: doubtfulTotal} = data.visitors;
-  return `<section class="season-section" id="seasonVisitors">
-    ${sectionHead('Surprises', 'Notable visitors', 'Well-supported birds that are uncommon here, passed through or came only briefly, each with its best recording if one was kept.')}
+  return `<section class="season-section" id="seasonVisitors" tabindex="-1">
+    ${sectionHead('Notable visitors', 'Uncommon birds, passers-by and brief visits with well-supported detections.')}
     <div class="card card-pad">${notable.length ? notable.map(row => visitorRow(row)).join('') : '<p class="faint">No unusual or fleeting visitors yet.</p>'}</div>
     ${doubtfulTotal ? `<details class="card card-pad doubtful" style="margin-top:14px">
-      <summary><div><span class="eyebrow">Listen and judge</span><b>${doubtfulTotal} doubtful ${doubtfulTotal === 1 ? 'record' : 'records'}</b>
-        <small>Too implausible, faint or rare to count in the story above. A recording is the best way to decide.</small></div>
+      <summary><div><b>${doubtfulTotal} doubtful ${doubtfulTotal === 1 ? 'record' : 'records'}</b>
+        <small>Open to inspect the evidence and hear any saved clips.</small></div>
         <span class="btn secondary small"><span class="if-closed">Show</span><span class="if-open">Hide</span></span></summary>
       <div style="margin-top:12px">${doubtful.map(row => visitorRow(row, {doubtful: true})).join('')}</div>
       ${doubtfulTotal > doubtful.length ? `<p class="section-note">Showing the ${doubtful.length} clearest. The Species page lists them all.</p>` : ''}
@@ -245,8 +245,8 @@ function recordsSection(data) {
   if (r.most_faithful) tiles.push(recordTile('Most faithful', esc(r.most_faithful.common_name), `heard on ${r.most_faithful.days} of ${r.most_faithful.of} days`, speciesHref(r.most_faithful.common_name)));
   if (r.most_heard) tiles.push(recordTile('Most heard', esc(r.most_heard.common_name), `${num(r.most_heard.detections)} detections`, speciesHref(r.most_heard.common_name)));
   const milestones = data.growth.milestones;
-  return `<section class="season-section" id="seasonRecords">
-    ${sectionHead('The record book', 'Records and the life list', 'Bests from every listening day so far. Each opens the day or the bird behind it.')}
+  return `<section class="season-section" id="seasonRecords" tabindex="-1">
+    ${sectionHead('Records and the life list')}
     <div class="records-grid">${tiles.join('') || '<div class="empty">Records begin with the first full day.</div>'}</div>
     <section class="card dossier-section" style="margin-top:18px"><h2>The life list grows</h2>
       <p>Well-supported species heard at the window, accumulating day by day.</p>
@@ -261,43 +261,85 @@ const KIND_LABEL = {
   first: 'New species', return: 'Return', milestone: 'Milestone', record: 'Record',
 };
 
-function chronicleSection(data) {
+function chronicleEntries(events) {
   const months = new Map();
-  data.chronicle.forEach((event, i) => {
+  events.forEach(event => {
     const key = event.day.slice(0, 7);
     if (!months.has(key)) months.set(key, []);
-    months.get(key).push({...event, later: i >= 10});
+    months.get(key).push(event);
   });
-  const monthName = key => new Intl.DateTimeFormat('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'})
-    .format(new Date(`${key}-15T12:00:00Z`));
+  const monthName = new Intl.DateTimeFormat('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
   const link = event => event.species ? speciesHref(event.species) : `#journal/${event.day}`;
-  return `<section class="season-section" id="seasonChronicle">
-    ${sectionHead('Chronicle', 'The season, as it happened', 'Arrivals, last records, passers-by, returns, new species and records, newest first.')}
-    <div class="card card-pad chronicle" data-collapsed="${data.chronicle.length > 10}">${[...months].map(([key, events]) => `<section${events[0].later ? ' class="later"' : ''}>
-      <h3>${esc(monthName(key))}</h3>
-      <ol>${events.map(event => `<li data-kind="${attr(event.kind)}"${event.later ? ' class="later"' : ''}>
-        <time datetime="${attr(event.day)}">${esc(short(event.day))}</time>
-        <span class="chronicle-kind">${esc(KIND_LABEL[event.kind] || event.kind)}</span>
-        <div><a href="${attr(link(event))}">${esc(event.title)}</a><small>${esc(event.detail)}</small></div>
-      </li>`).join('')}</ol></section>`).join('')}
-      ${data.chronicle.length > 10 ? `<button type="button" class="text-link chronicle-more">Show the whole chronicle · ${data.chronicle.length} events</button>` : ''}</div>
+  return [...months].map(([key, rows]) => `<section>
+    <h3>${esc(monthName.format(new Date(`${key}-15T12:00:00Z`)))}</h3>
+    <ol>${rows.map(event => `<li data-kind="${attr(event.kind)}">
+      <time datetime="${attr(event.day)}">${esc(short(event.day))}</time>
+      <span class="chronicle-kind">${esc(KIND_LABEL[event.kind] || event.kind)}</span>
+      <div><a href="${attr(link(event))}">${esc(event.title)}</a><small>${esc(event.detail)}</small></div>
+    </li>`).join('')}</ol></section>`).join('');
+}
+
+function chronicleSection(events) {
+  const kinds = new Set(events.map(event => event.kind));
+  return `<section class="season-section" id="seasonChronicle" tabindex="-1">
+    ${sectionHead('Chronicle', 'Season events, newest first.')}
+    <div class="card card-pad chronicle">
+      ${kinds.size > 1 ? `<div class="trend-filter chronicle-filter">
+        <label for="chronicleKind">Event type</label>
+        <select id="chronicleKind"><option value="">All events</option>
+          ${[...kinds].map(kind => `<option value="${attr(kind)}">${esc(KIND_LABEL[kind] || kind)}</option>`).join('')}
+        </select>
+        <p class="section-note trend-result" id="chronicleCount" role="status"></p>
+      </div>` : ''}
+      <div id="chronicleEntries"></div>
+      <button type="button" class="text-link chronicle-more" aria-controls="chronicleEntries" aria-expanded="false" hidden></button>
+    </div>
   </section>`;
+}
+
+function initChronicle(events) {
+  const entries = app.querySelector('#chronicleEntries');
+  const filter = app.querySelector('#chronicleKind');
+  const more = app.querySelector('.chronicle-more');
+  const count = app.querySelector('#chronicleCount');
+  let expanded = false;
+
+  function draw() {
+    const kind = filter?.value;
+    const matches = kind ? events.filter(event => event.kind === kind) : events;
+    const visible = expanded ? matches : matches.slice(0, 10);
+    entries.innerHTML = chronicleEntries(visible) || '<p class="muted">No events yet.</p>';
+    if (count) count.textContent = matches.length === 1 ? '1 event' : `${num(matches.length)} events`;
+    more.hidden = matches.length <= 10;
+    more.setAttribute('aria-expanded', String(expanded));
+    more.textContent = expanded ? 'Show latest 10' : `Show all ${num(matches.length)} events`;
+  }
+
+  filter?.addEventListener('change', () => {
+    expanded = false;
+    draw();
+  });
+  more.addEventListener('click', () => {
+    expanded = !expanded;
+    draw();
+  });
+  draw();
 }
 
 function methods(data) {
   const m = data.methods;
-  return `<section class="card card-pad season-methods">
-    <div class="eyebrow">How to read this</div>
-    <p>Everything here is worked out from stored detections; nothing is changed or deleted. Counts are BirdNET detections (calls and phrases), never numbers of birds, and only confirmed and probable species tell the story.</p>
+  return `<details class="card card-pad season-methods trend-notes">
+    <summary>How the season is measured</summary>
+    <p>Only confirmed and probable species contribute to the season’s story. Counts are of BirdNET detections (calls and phrases).</p>
     <p><strong>Gone quiet</strong> means a bird heard on a share of days went unheard for so long that, had it still been calling as often, the silence would have a less than ${Math.round(m.silence_chance * 100)}-in-100 chance (and at least ${m.min_silence} listening days). It may have left, or only stopped calling. Arrivals and silent spells are judged the same way, and a day the microphone was off is never counted as silence.</p>
     <p><strong>The first voice</strong> is when a day bird got going and kept going: two quarter-hours in a row, each with at least two detections and a fifth of its busiest around dawn, so a stray call in the night doesn’t count. Birds heard per hour of night at least a quarter as often as by day, like owls or geese overhead, keep their own hours and are left out of dawn and dusk timings. Sunrise and sunset are calculated for the window’s configured location.</p>
-  </section>`;
+  </details>`;
 }
 
 export async function renderSeasons(token) {
   const data = await cachedApi('/api/seasons', 60_000);
   if (!routeIsCurrent(token)) return;
-  const place = data.place || 'the window';
+  const place = data.place || '';
   if (!data.listening_days) {
     app.innerHTML = `<article class="page">${pageHeader('The long view', 'Seasons', '', '<a class="btn" href="#atlas">Chorus atlas</a>')}
       <div class="empty">Nothing heard yet. The season’s story begins with the first bird.</div></article>`;
@@ -305,8 +347,8 @@ export async function renderSeasons(token) {
   }
   const counts = data.counts;
   const clock = seasonClock(data.clock, data.light?.days || []);
-  app.innerHTML = `<article class="page seasons-page">
-    ${pageHeader('The long view', 'Seasons', `How life at the ${esc(place)} window has changed since ${esc(dateLabel(data.since))}: who arrived and who went quiet, how the chorus keeps time with the sun, and the season’s records.`, '<a class="btn" href="#atlas">Chorus atlas</a>')}
+  app.innerHTML = `<article class="page seasons-page trends-page">
+    ${pageHeader('Listening archive', 'Seasons', `Listening ${place ? `in ${esc(place)} ` : ''}since ${esc(dateLabel(data.since))}.`, '<a class="btn" href="#atlas">Chorus atlas</a>')}
     ${story(data)}
     <div style="margin-top:16px">${stats([
       {value: num(data.listening_days), label: 'listening days'},
@@ -314,13 +356,18 @@ export async function renderSeasons(token) {
       {value: counts.arrived + counts.passage, label: 'arrivals & passers-by'},
       {value: counts.departed, label: 'gone quiet'},
     ])}</div>
-    <nav class="jump-bar segmented" aria-label="Season sections">${SECTIONS.map(([id, label]) => `<button type="button" data-jump="${id}">${esc(label)}</button>`).join('')}</nav>
+    <nav class="trends-jump" aria-label="Season sections">
+      <div class="trends-jump-buttons">${SECTIONS.map(([id, label]) => `<button type="button" data-jump="${id}">${label}</button>`).join('')}</div>
+      <select class="trends-jump-select" aria-label="Jump to a Seasons section">
+        <option value="">Jump to section</option>${SECTIONS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}
+      </select>
+    </nav>
     ${movement(data)}
     ${lightSection(data)}
     ${voicesSection(data)}
     ${visitorsSection(data)}
     ${recordsSection(data)}
-    ${chronicleSection(data)}
+    ${chronicleSection(data.chronicle)}
     ${methods(data)}
   </article>`;
 
@@ -348,12 +395,18 @@ export async function renderSeasons(token) {
     members.dataset.collapsed = String(!open);
     button.textContent = open ? 'Show fewer' : `Show all ${button.dataset.more}`;
   });
-  document.querySelector('.chronicle-more')?.addEventListener('click', event => {
-    event.currentTarget.closest('.chronicle').dataset.collapsed = 'false';
-    event.currentTarget.remove();
-  });
-  document.querySelector('.jump-bar')?.addEventListener('click', event => {
-    const button = event.target.closest('[data-jump]');
-    document.getElementById(button?.dataset.jump || '')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  initChronicle(data.chronicle);
+
+  const jumpNav = app.querySelector('.trends-jump');
+  const jumpTo = id => {
+    const section = document.getElementById(id);
+    if (!section) return;
+    section.scrollIntoView({block: 'start'});
+    section.focus({preventScroll: true});
+  };
+  jumpNav.addEventListener('click', event => jumpTo(event.target.closest('[data-jump]')?.dataset.jump));
+  jumpNav.addEventListener('change', event => {
+    jumpTo(event.target.value);
+    event.target.value = '';
   });
 }

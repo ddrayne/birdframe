@@ -5,13 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#173c31">
   <meta name="description" content="A living field journal of the birds heard at the window in Edinburgh.">
-  <title>birdframe · field journal</title>
+  <title>Birdframe · Edinburgh</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/app.css?v=11">
-  <link rel="stylesheet" href="/static/listening.css?v=11">
-  <link rel="stylesheet" href="/static/atlas.css?v=11">
+  <script>
+    try {
+      const theme = localStorage.getItem('bf-appearance');
+      document.documentElement.dataset.theme = theme === 'day' || theme === 'night'
+        ? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
+    } catch { /* Browser storage is optional. */ }
+  </script>
+  <link rel="stylesheet" href="/static/app.css?v=12">
+  <link rel="stylesheet" href="/static/listening.css?v=12">
+  <link rel="stylesheet" href="/static/atlas.css?v=12">
+  <link rel="stylesheet" href="/static/window.css?v=12">
+  <link rel="stylesheet" href="/static/trends.css?v=12">
+  <link rel="stylesheet" href="/static/library.css?v=12">
+  <link rel="stylesheet" href="/static/studio.css?v=12">
+  <link rel="stylesheet" href="/static/player.css?v=12">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -23,11 +35,14 @@
   <header class="app-header">
     <div class="header-inner">
       <a class="brand" href="#today" aria-label="birdframe today">
-        <img src="/icon-192.png" alt="" width="38" height="38">
-        <span>
-          <strong>birdframe</strong>
-          <small>the window field journal</small>
-        </span>
+        <svg class="brand-bird" viewBox="0 0 52 48" aria-hidden="true">
+          <path fill="currentColor" d="M1 35C15 34 18 19 22 12c5-10 19-10 22 1l7 4-7 1c-2 15-11 22-25 19L8 42l3-5Z"/>
+          <path fill="#ed823d" d="M32 10c6-4 12 1 12 7-1 9-6 16-16 19 3-3 4-8 1-13-3-6-1-10 3-13"/>
+          <circle cx="38" cy="13" r="2.2" fill="#102723"/>
+          <path d="M10 34q16-3 17-13m-6 15-2 7m11-8 2 8" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M13 33q11-3 14-12" stroke="var(--page)" stroke-width="1.4" fill="none"/>
+        </svg>
+        <strong>Birdframe</strong>
       </a>
 
       <nav class="primary-nav" aria-label="Primary navigation">
@@ -41,10 +56,14 @@
       </nav>
 
       <div class="header-tools">
-        <span class="listen-status" id="listenStatus" aria-live="polite">
+        <button class="icon-link tool" id="openFind" aria-label="Search birds, dates and pages" title="Search (⌘K)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+        </button>
+        <button class="icon-link tool" id="appearance" aria-label="Appearance" title="Appearance"></button>
+        <a href="#settings" class="listen-status" id="listenStatus" aria-live="polite">
           <i></i><span>Checking…</span>
-        </span>
-        <a class="icon-link" href="#settings" data-nav="settings" aria-label="Settings" title="Settings">
+        </a>
+        <a class="icon-link tool" href="#settings" data-nav="settings" aria-label="Settings" title="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Zm7.4-2.2c.04-.35.06-.7.06-1.05s-.02-.7-.07-1.05l2.05-1.6-2-3.46-2.54 1.02a8.3 8.3 0 0 0-1.82-1.05L14.7 3.15h-4l-.4 2.71a8.4 8.4 0 0 0-1.82 1.05L5.95 5.89l-2 3.46L6 10.95c-.05.35-.07.7-.07 1.05s.02.7.07 1.05l-2.05 1.6 2 3.46 2.53-1.02c.56.43 1.17.78 1.82 1.05l.4 2.71h4l.39-2.71a8.3 8.3 0 0 0 1.82-1.05l2.54 1.02 2-3.46-2.05-1.6Z"/></svg>
         </a>
       </div>
@@ -61,18 +80,19 @@
   <nav class="mobile-nav" aria-label="Mobile navigation">
     <a href="#today" data-nav="today"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5h17M7.2 17.5a4.8 4.8 0 0 1 9.6 0M12 6v2.4M5.9 9.4l1.6 1.6M18.1 9.4l-1.6 1.6M3.4 14h1.9M18.7 14h1.9"/></svg></span>Today</a>
     <a href="#journal" data-nav="journal"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.6C10.2 5.2 7.4 4.6 4.5 4.8v12.6c2.9-.2 5.7.4 7.5 1.8 1.8-1.4 4.6-2 7.5-1.8V4.8c-2.9-.2-5.7.4-7.5 1.8Zm0 0v12.6"/></svg></span>Journal</a>
-    <a href="#seasons" data-nav="seasons"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19c3.9-5.3 9.6-8.6 17-9.4M4.2 10.8c1-1.1 2.2-1 3 .6.8-1.6 2-1.7 3-.6M12.6 5.4c1-1.1 2.2-1 3 .6.8-1.6 2-1.7 3-.6"/></svg></span>Seasons</a>
+    <a href="#atlas" data-nav="atlas"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg></span>Atlas</a>
     <a href="#species" data-nav="species"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5C12.3 5 7.9 9.6 7.2 16.4M19.5 4.5c-.8 6.8-5.4 11.2-12.3 11.9L5 19.5M10.5 11.6h5.1M9 14.4h4.2"/></svg></span>Species</a>
-    <a href="#patterns" data-nav="patterns"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13.2h3.3l2.2-5.6 3.4 10.6 2.7-7.4 1.8 2.4H21"/></svg></span>Patterns</a>
     <a href="#pictures" data-nav="pictures"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="15" rx="1.6"/><path d="m6.6 16.6 3.7-4.2 2.8 2.9 1.9-2 2.5 3.3"/><circle cx="15.4" cy="8.9" r="1.3"/></svg></span>Pictures</a>
+    <button id="moreNav" aria-haspopup="dialog"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>More</button>
   </nav>
 
-  <div class="audio-dock" id="audioDock" hidden>
-    <button type="button" class="audio-toggle" id="audioToggle" aria-label="Pause recording">Ⅱ</button>
-    <div class="audio-copy"><strong id="audioTitle">Recording</strong><small id="audioMeta">Your window</small></div>
-    <div class="audio-progress"><i id="audioProgress"></i></div>
-    <button type="button" class="audio-close" id="audioClose" aria-label="Close player">×</button>
-  </div>
+  <dialog id="finder" class="window-dialog" aria-label="Find a bird, date or page">
+    <header><input id="findQuery" type="search" autocomplete="off" placeholder="Find a bird, date or page" aria-label="Find a bird, date or page">
+    <button type="button" class="text-link" data-dismiss>Close</button></header>
+    <div id="findResults"></div>
+  </dialog>
+  <dialog id="portraitViewer" class="window-dialog" aria-label="Reference photograph"></dialog>
+  <div class="audio-dock" id="audioDock" hidden></div>
 
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Picture viewer" hidden>
     <button type="button" class="lightbox-close" data-action="close-lightbox" aria-label="Close picture">×</button>
@@ -86,7 +106,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="/static/js/app.js?v=11"></script>
+  <script type="module" src="/static/js/app.js?v=12"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
 </html>

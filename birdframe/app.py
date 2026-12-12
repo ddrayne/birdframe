@@ -409,6 +409,7 @@ def _start_dashboard(runtime: Runtime, config: Config, site=None) -> None:
                      apply_settings=apply_settings,
                      styles_dir=DEFAULT_STYLES_DIR,
                      preview_dir=DATA_DIR / "style_previews",
+                     photo_cache=DATA_DIR / "public-bird-photos",
                      backup_dir=DATA_DIR / "backups",
                      geo_lookup=getattr(runtime.detector, "geo_by_scientific", {}),
                      runtime=runtime, text_client=text_client, public_site=site,

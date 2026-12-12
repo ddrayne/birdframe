@@ -1,3 +1,5 @@
+import {portrait} from './portraits.js';
+export {portrait};
 import {esc, num, speciesHref, tierBadge, playButton, hourLabel} from './core.js';
 
 export function stats(items) {
@@ -14,6 +16,7 @@ export function speciesRows(species, {countLabel = 'detections', showReasons = f
     const last = s.last_heard ?? s.latest;
     const peak = s.peak_hour != null ? ` · peak ${hourLabel(s.peak_hour)}` : '';
     return `<article class="species-row" data-tier="${esc(s.tier)}">
+      ${portrait(s)}
       <div>
         <h3><a href="${speciesHref(s.common_name)}">${esc(s.common_name)}</a> ${playButton(s.clip_url, s.common_name)}</h3>
         <div class="scientific">${esc(s.scientific_name)}</div>
@@ -40,6 +43,6 @@ export function clipCards(clips) {
 export function reliabilityLegend() {
   return `<div class="button-row" aria-label="Reliability legend">
     ${tierBadge('confirmed')} ${tierBadge('probable')} ${tierBadge('tentative')}
-    <span class="section-note">All stored detections remain visible; tiers describe evidence, not deletion.</span>
+    <span class="section-note">Each tier reflects the strength of the evidence.</span>
   </div>`;
 }
