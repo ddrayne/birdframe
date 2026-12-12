@@ -6,6 +6,12 @@ export function publicClip(src, page) {
   return ['http:', 'https:'].includes(url.protocol) ? url : null;
 }
 
+// The host can gzip a whole OGG, while the audio element seeks through its
+// original bytes. Keep the analysis response out of the player's range cache.
+export function fetchSpectrumClip(src, signal, request = fetch) {
+  return request(src, {signal, mode:'same-origin', redirect:'error', cache:'no-store'});
+}
+
 const spectrumLabel = '3D <span>spectrum</span>';
 const icon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 10 5-4 4 2 4-6 7 6M2 15l5-4 4 2 4-6 7 6M2 20l5-4 4 2 4-6 7 6"/></svg>';
 
@@ -63,7 +69,7 @@ export function initRecordings(root) {
     try {
       const [view, response] = await Promise.all([
         import('./spectrum.js'),
-        fetch(src, {signal:events.signal, mode:'same-origin', redirect:'error'}),
+        fetchSpectrumClip(src, events.signal),
       ]);
       if (!response.ok) throw Error('Missing clip');
       const bytes = await response.arrayBuffer();
